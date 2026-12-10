@@ -1,0 +1,2883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FrameCraft 3D — Residential Garage Builder</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #dce9f5;
+    }
+    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    .glass-panel {
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.72);
+      box-shadow: 0 10px 30px -8px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+    }
+    .glass-dark {
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
+    }
+
+    .custom-scroll::-webkit-scrollbar { width: 5px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.35); border-radius: 999px; }
+
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      height: 5px; border-radius: 999px; background: #cbd5e1; outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 15px; height: 15px; border-radius: 50%;
+      background: #2563eb; border: 2px solid #fff;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.28); cursor: pointer;
+    }
+
+    input[type="number"] { user-select: text; -webkit-user-select: text; }
+
+    .swatch {
+      width: 22px; height: 22px; border-radius: 999px; cursor: pointer;
+      border: 2px solid rgba(255,255,255,0.9);
+      box-shadow: 0 0 0 1px rgba(15,23,42,0.18);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .swatch:hover { transform: scale(1.12); }
+    .swatch.active { box-shadow: 0 0 0 2px #2563eb; transform: scale(1.12); }
+
+    .toggle-btn {
+      transition: all 0.15s ease;
+    }
+    .toggle-btn.active {
+      background: #eff6ff; color: #1d4ed8; border-color: #93c5fd;
+    }
+
+    #floating-hud {
+      pointer-events: none;
+      transform: translate(-50%, -120%);
+      transition: opacity 0.12s ease;
+    }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Floating 3D Snap & Dimension HUD -->
+  <div id="floating-hud" class="fixed z-30 opacity-0 px-3 py-1.5 rounded-xl glass-dark text-white text-xs font-medium flex flex-col items-center gap-0.5 whitespace-nowrap">
+    <div id="hud-primary" class="font-semibold tracking-tight text-sm"></div>
+    <div id="hud-secondary" class="text-[11px] text-slate-300 font-mono"></div>
+  </div>
+
+  <!-- Top Center Project Actions, Placement Banner & Selected Opening Bar -->
+  <div id="top-bar" class="fixed top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 pointer-events-none">
+    <!-- Project Actions Pill -->
+    <div class="pointer-events-auto glass-panel px-2.5 py-1.5 rounded-2xl flex items-center gap-1.5 text-xs font-medium text-slate-700">
+      <button id="btn-save-json" class="px-2.5 py-1 rounded-xl hover:bg-slate-100 text-slate-700 transition flex items-center gap-1.5">
+        <span>💾</span><span>Save JSON</span>
+      </button>
+      <button id="btn-load-json" class="px-2.5 py-1 rounded-xl hover:bg-slate-100 text-slate-700 transition flex items-center gap-1.5">
+        <span>📂</span><span>Load JSON</span>
+      </button>
+      <button id="btn-reset-project" class="px-2.5 py-1 rounded-xl hover:bg-slate-100 text-slate-500 transition flex items-center gap-1">
+        <span>↺</span><span>Reset</span>
+      </button>
+      <input id="input-load-json" type="file" accept=".json,application/json" class="hidden" />
+      <div class="w-px h-4 bg-slate-200 mx-0.5"></div>
+      <label class="flex items-center gap-1 pl-1 text-slate-500" title="ZIP code for regional pricing">
+        <span class="text-[11px]">📍</span>
+        <input id="input-zip" type="text" inputmode="numeric" maxlength="5" value="90210" class="w-14 px-1.5 py-1 rounded-lg border border-slate-300 bg-white text-center font-mono text-[11px] text-slate-700" />
+      </label>
+      <div class="w-px h-4 bg-slate-200 mx-0.5"></div>
+      <button id="btn-blueprints" class="px-3 py-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition flex items-center gap-1.5 shadow-sm">
+        <span>📐</span><span>2D Blueprints</span>
+      </button>
+    </div>
+
+    <!-- Placement Banner -->
+    <div id="placement-banner" class="hidden pointer-events-auto glass-dark text-white px-4 py-2 rounded-2xl text-xs font-medium flex items-center gap-3">
+      <span class="inline-block w-2 h-2 rounded-full bg-pink-400 animate-pulse"></span>
+      <span id="placement-label">Click any wall to place opening</span>
+      <button id="cancel-placement-btn" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold">Cancel (Esc)</button>
+    </div>
+
+    <!-- Selected Opening Quick Bar -->
+    <div id="selected-bar" class="hidden pointer-events-auto glass-panel px-3.5 py-2 rounded-2xl text-xs flex items-center gap-3 text-slate-800">
+      <div class="flex items-center gap-1.5 font-semibold">
+        <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+        <span id="selected-name">Window</span>
+      </div>
+      <div id="selected-sill-wrap" class="hidden items-center gap-1.5 border-l border-slate-200 pl-3">
+        <span class="text-slate-500 text-[11px]">Sill:</span>
+        <input id="selected-sill-input" type="number" step="1" min="12" max="72" class="w-14 px-1.5 py-0.5 rounded-lg border border-slate-300 bg-white text-center font-mono text-xs" />
+        <span class="text-slate-400 text-[11px]">in</span>
+      </div>
+      <button id="selected-toggle-btn" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-[11px]">Open / Close</button>
+      <button id="selected-delete-btn" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-medium text-[11px]">Delete</button>
+    </div>
+  </div>
+
+  <!-- Left Toolbar: Brand, Add Openings & Layer Visibility -->
+  <aside class="fixed top-3 left-3 bottom-16 z-20 w-60 flex flex-col gap-2.5 pointer-events-none">
+    <!-- Brand Card -->
+    <div class="glass-panel rounded-2xl px-3.5 py-2.5 pointer-events-auto flex items-center justify-between">
+      <div>
+        <div class="flex items-center gap-1.5">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-blue-600 text-white text-xs font-bold shadow-sm">FC</span>
+          <h1 class="text-sm font-bold text-slate-900 tracking-tight">FrameCraft 3D</h1>
+        </div>
+        <p class="text-[10px] text-slate-500 mt-0.5">Stick-Framed Garage Prototype</p>
+      </div>
+      <button id="xray-btn" title="Toggle Framing X-Ray View" class="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-semibold transition">
+        X-Ray
+      </button>
+    </div>
+
+    <!-- Scrollable Left Controls -->
+    <div class="glass-panel rounded-2xl p-3 pointer-events-auto overflow-y-auto custom-scroll flex-1 flex flex-col gap-3.5">
+      <!-- Add Openings Catalog -->
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Add Openings</div>
+        <div class="grid grid-cols-1 gap-1.5">
+          <button data-place="garage16" class="place-btn w-full text-left px-2.5 py-2 rounded-xl border border-slate-200/80 bg-white/70 hover:bg-blue-50 hover:border-blue-300 transition flex items-center justify-between group">
+            <div>
+              <div class="text-xs font-semibold text-slate-800 group-hover:text-blue-700">+ 16' × 7' Garage</div>
+              <div class="text-[10px] text-slate-500">Double Sectional • RO 195"×85.5"</div>
+            </div>
+            <span class="text-slate-400 group-hover:text-blue-500 text-sm">⊞</span>
+          </button>
+          <button data-place="garage9" class="place-btn w-full text-left px-2.5 py-2 rounded-xl border border-slate-200/80 bg-white/70 hover:bg-blue-50 hover:border-blue-300 transition flex items-center justify-between group">
+            <div>
+              <div class="text-xs font-semibold text-slate-800 group-hover:text-blue-700">+ 9' × 7' Garage</div>
+              <div class="text-[10px] text-slate-500">Single Sectional • RO 111"×85.5"</div>
+            </div>
+            <span class="text-slate-400 group-hover:text-blue-500 text-sm">▤</span>
+          </button>
+          <button data-place="entry36" class="place-btn w-full text-left px-2.5 py-2 rounded-xl border border-slate-200/80 bg-white/70 hover:bg-blue-50 hover:border-blue-300 transition flex items-center justify-between group">
+            <div>
+              <div class="text-xs font-semibold text-slate-800 group-hover:text-blue-700">+ 36" × 80" Entry Door</div>
+              <div class="text-[10px] text-slate-500">Swinging Door • RO 38"×82.5"</div>
+            </div>
+            <span class="text-slate-400 group-hover:text-blue-500 text-sm">🚪</span>
+          </button>
+          <button data-place="window36" class="place-btn w-full text-left px-2.5 py-2 rounded-xl border border-slate-200/80 bg-white/70 hover:bg-blue-50 hover:border-blue-300 transition flex items-center justify-between group">
+            <div>
+              <div class="text-xs font-semibold text-slate-800 group-hover:text-blue-700">+ 36" × 48" Window</div>
+              <div class="text-[10px] text-slate-500">Double-Hung • RO 36.5"×48.5"</div>
+            </div>
+            <span class="text-slate-400 group-hover:text-blue-500 text-sm">🪟</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Construction Layer Toggles -->
+      <div class="border-t border-slate-200/80 pt-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Construction Layers</span>
+          <button id="show-all-layers" class="text-[10px] font-semibold text-blue-600 hover:underline">Show All</button>
+        </div>
+        <div id="layer-toggles" class="flex flex-col gap-1"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Panel: Dimensions, Framing, Materials & Live BOM -->
+  <aside class="fixed top-3 right-3 bottom-16 z-20 w-64 flex flex-col gap-2.5 pointer-events-none">
+    <div class="glass-panel rounded-2xl p-3 pointer-events-auto overflow-y-auto custom-scroll flex-1 flex flex-col gap-3.5">
+      <!-- Structure Dimensions -->
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Dimensions</div>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label class="text-xs font-medium text-slate-700">Width (ft)</label>
+            <div class="flex items-center gap-1">
+              <input id="input-width-ft" type="number" min="12" max="40" step="1" class="w-14 px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-mono text-right" />
+              <span class="text-[11px] text-slate-400">'</span>
+              <input id="input-width-in" type="number" min="0" max="11" step="6" class="w-11 px-1.5 py-1 rounded-lg border border-slate-300 bg-white text-xs font-mono text-right" />
+              <span class="text-[11px] text-slate-400">"</span>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <label class="text-xs font-medium text-slate-700">Depth (ft)</label>
+            <div class="flex items-center gap-1">
+              <input id="input-depth-ft" type="number" min="12" max="40" step="1" class="w-14 px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-mono text-right" />
+              <span class="text-[11px] text-slate-400">'</span>
+              <input id="input-depth-in" type="number" min="0" max="11" step="6" class="w-11 px-1.5 py-1 rounded-lg border border-slate-300 bg-white text-xs font-mono text-right" />
+              <span class="text-[11px] text-slate-400">"</span>
+            </div>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="font-medium text-slate-700">Wall Height</span>
+              <span id="val-height" class="font-mono text-slate-600">9' 0"</span>
+            </div>
+            <input id="range-height" type="range" min="8" max="12" step="0.5" value="9" class="w-full" />
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="font-medium text-slate-700">Roof Pitch</span>
+              <span id="val-pitch" class="font-mono text-slate-600">6 / 12</span>
+            </div>
+            <input id="range-pitch" type="range" min="4" max="12" step="1" value="6" class="w-full" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Framing Specs -->
+      <div class="border-t border-slate-200/80 pt-3">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Framing Spec</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="stud-2x4" class="py-1.5 rounded-xl border text-xs font-semibold transition">2×4 Walls</button>
+          <button id="stud-2x6" class="py-1.5 rounded-xl border text-xs font-semibold transition">2×6 Walls</button>
+        </div>
+        <div class="text-[10px] text-slate-500 mt-1.5 flex justify-between">
+          <span>Studs: 16" O.C.</span>
+          <span>Trusses: 24" O.C.</span>
+        </div>
+      </div>
+
+      <!-- Exterior Materials -->
+      <div class="border-t border-slate-200/80 pt-3 space-y-2.5">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Exterior Materials</div>
+        <div>
+          <label class="text-[11px] font-medium text-slate-600 block mb-1">Siding Style</label>
+          <select id="select-siding" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-800">
+            <option value="lap">Horizontal Lap Siding</option>
+            <option value="board">Board &amp; Batten</option>
+            <option value="stucco">Smooth Stucco</option>
+          </select>
+          <div id="siding-swatches" class="flex items-center gap-1.5 mt-2 flex-wrap"></div>
+        </div>
+
+        <div>
+          <label class="text-[11px] font-medium text-slate-600 block mb-1">Roofing Style</label>
+          <select id="select-roofing" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-800">
+            <option value="shingles">Architectural Shingles</option>
+            <option value="metal">Standing Seam Metal</option>
+          </select>
+          <div id="roofing-swatches" class="flex items-center gap-1.5 mt-2 flex-wrap"></div>
+        </div>
+
+        <div>
+          <label class="text-[11px] font-medium text-slate-600 block mb-1">Trim Color</label>
+          <div id="trim-swatches" class="flex items-center gap-1.5 flex-wrap"></div>
+        </div>
+      </div>
+
+      <!-- Live Material Takeoff (BOM) -->
+      <div class="border-t border-slate-200/80 pt-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Live Material Takeoff</span>
+          <span id="bom-price-status" class="text-[9px] font-semibold text-slate-400">—</span>
+        </div>
+        <div class="bg-slate-50/90 border border-slate-200/80 rounded-xl p-2.5 space-y-1.5 text-[11px]">
+          <div class="flex justify-between gap-2"><span class="text-slate-500">Wall Studs (<span id="bom-stud-size">2×4</span>)</span><span class="flex items-center gap-2 shrink-0"><span id="bom-studs" class="font-mono font-semibold text-slate-800">0</span><span id="bom-studs-price" class="font-mono text-[10px] text-emerald-700 w-14 text-right">—</span></span></div>
+          <div class="flex justify-between gap-2"><span class="text-slate-500">Top/Bot Plates</span><span class="flex items-center gap-2 shrink-0"><span id="bom-plates" class="font-mono font-semibold text-slate-800">0 LF</span><span id="bom-plates-price" class="font-mono text-[10px] text-emerald-700 w-14 text-right">—</span></span></div>
+          <div class="flex justify-between gap-2"><span class="text-slate-500">Fink Roof Trusses</span><span class="flex items-center gap-2 shrink-0"><span id="bom-trusses" class="font-mono font-semibold text-slate-800">0</span><span id="bom-trusses-price" class="font-mono text-[10px] text-emerald-700 w-14 text-right">—</span></span></div>
+          <div class="flex justify-between gap-2"><span class="text-slate-500">4×8 OSB Sheets</span><span class="flex items-center gap-2 shrink-0"><span id="bom-osb" class="font-mono font-semibold text-slate-800">0</span><span id="bom-osb-price" class="font-mono text-[10px] text-emerald-700 w-14 text-right">—</span></span></div>
+          <div class="flex justify-between gap-2"><span class="text-slate-500">4×8 Drywall Sheets</span><span class="flex items-center gap-2 shrink-0"><span id="bom-drywall" class="font-mono font-semibold text-slate-800">0</span><span id="bom-drywall-price" class="font-mono text-[10px] text-emerald-700 w-14 text-right">—</span></span></div>
+          <div class="flex justify-between gap-2"><span class="text-slate-500">Siding Area</span><span class="flex items-center gap-2 shrink-0"><span id="bom-siding" class="font-mono font-semibold text-slate-800">0 sf</span><span id="bom-siding-price" class="font-mono text-[10px] text-emerald-700 w-14 text-right">—</span></span></div>
+          <div class="flex justify-between gap-2"><span class="text-slate-500">Roofing Area</span><span class="flex items-center gap-2 shrink-0"><span id="bom-roofing" class="font-mono font-semibold text-slate-800">0 sf</span><span id="bom-roofing-price" class="font-mono text-[10px] text-emerald-700 w-14 text-right">—</span></span></div>
+          <div class="flex justify-between gap-2 border-t border-slate-200 pt-1.5"><span class="text-slate-600 font-medium">Concrete Slab (4)</span><span class="flex items-center gap-2 shrink-0"><span id="bom-concrete" class="font-mono font-semibold text-blue-700">0.0 yd³</span><span id="bom-concrete-price" class="font-mono text-[10px] text-emerald-700 w-14 text-right">—</span></span></div>
+          <div class="flex justify-between items-center border-t-2 border-slate-300 pt-2 mt-1">
+            <span class="text-slate-700 font-bold text-[11px] uppercase tracking-wide">Grand Total</span>
+            <span id="bom-grand-total" class="font-mono font-bold text-sm text-emerald-700">—</span>
+          </div>
+          <div id="bom-price-note" class="text-[9px] text-slate-400 leading-snug pt-0.5">Prices from EstimationPro.ai • typical installed cost</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom Camera Presets & Hint Bar -->
+  <div class="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 pointer-events-none">
+    <!-- Camera Preset Pill Bar -->
+    <div class="pointer-events-auto glass-panel p-1 rounded-full flex items-center gap-1 text-xs font-semibold text-slate-700">
+      <button id="cam-exterior" class="px-3.5 py-1.5 rounded-full bg-blue-600 text-white transition">Exterior Orbit</button>
+      <button id="cam-interior" class="px-3.5 py-1.5 rounded-full hover:bg-slate-100 text-slate-700 transition">Interior Walk-In</button>
+      <button id="cam-top" class="px-3.5 py-1.5 rounded-full hover:bg-slate-100 text-slate-700 transition">Top View</button>
+      <button id="cam-reset" class="px-3 py-1.5 rounded-full hover:bg-slate-100 text-slate-500 transition" title="Reset Camera">↺ Reset</button>
+    </div>
+
+    <!-- Dynamic Hint Bar -->
+    <div id="bottom-hint" class="glass-dark text-slate-200 px-4 py-1.5 rounded-full text-[11px] font-medium tracking-tight whitespace-nowrap pointer-events-none">
+      Drag <span class="text-amber-300 font-semibold">wall handles</span> to resize • <span class="text-sky-300 font-semibold">Click</span> doors/windows to open • <span class="text-pink-300 font-semibold">Drag</span> openings for Canva smart-snap • Orbit: Drag background
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl glass-dark text-white text-xs font-semibold opacity-0 pointer-events-none transition-opacity duration-200"></div>
+
+  <!-- 2D Blueprint Preview Modal -->
+  <div id="blueprint-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/65 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">2D Architectural Blueprint Sheet</h2>
+          <p class="text-[11px] text-slate-500">Dimensioned Floor Plan, Front &amp; Side Elevations, and Framing Schedule</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="bp-theme-toggle" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition">
+            Theme: Architectural White
+          </button>
+          <button id="bp-download-svg" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition">
+            Download SVG
+          </button>
+          <button id="bp-download-png" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
+            Download PNG (2x)
+          </button>
+          <button id="bp-close" class="w-8 h-8 rounded-xl hover:bg-slate-200 text-slate-500 font-bold text-sm transition flex items-center justify-center">✕</button>
+        </div>
+      </div>
+      <div id="bp-preview-wrap" class="flex-1 overflow-auto p-4 bg-slate-200/70 flex items-center justify-center">
+        <!-- SVG injected dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. CONSTANTS, LUMBER SPECS & OPENINGS CATALOG (1 unit = 1 foot)
+    // =========================================================================
+    const IN = 1 / 12;
+    const LUMBER = {
+      '2x4': { thick: 1.5 * IN, depth: 3.5 * IN },
+      '2x6': { thick: 1.5 * IN, depth: 5.5 * IN }
+    };
+    const STUD_OC = 16 * IN;
+    const TRUSS_OC = 24 * IN;
+    const OSB_THICK = 0.5 * IN;
+    const DRYWALL_THICK = 0.5 * IN;
+    const SIDING_THICK = 0.75 * IN;
+    const SLAB_THICK = 4 * IN;
+    const EAVE_OVERHANG = 1.0;
+
+    const CATALOG = {
+      garage16: {
+        type: 'garage16', label: "16' × 7' Double Garage", category: 'garage',
+        w: 16.0, h: 7.0, roW: 195 * IN, roH: 85.5 * IN, defaultSill: 0, headerH: 11.25 * IN
+      },
+      garage9: {
+        type: 'garage9', label: "9' × 7' Single Garage", category: 'garage',
+        w: 9.0, h: 7.0, roW: 111 * IN, roH: 85.5 * IN, defaultSill: 0, headerH: 9.25 * IN
+      },
+      entry36: {
+        type: 'entry36', label: '36" × 80" Entry Door', category: 'entry',
+        w: 36 * IN, h: 80 * IN, roW: 38 * IN, roH: 82.5 * IN, defaultSill: 0, headerH: 7.25 * IN
+      },
+      window36: {
+        type: 'window36', label: '36" × 48" Window', category: 'window',
+        w: 36 * IN, h: 48 * IN, roW: 36.5 * IN, roH: 48.5 * IN, defaultSill: 32.0 * IN, headerH: 5.5 * IN
+      }
+    };
+
+    const SIDING_COLORS = ['#e8e4dc', '#cad5df', '#8fa395', '#526273', '#9c6b53', '#363c42'];
+    const ROOF_COLORS = ['#3b4048', '#252930', '#5c4b42', '#4a5d54', '#7a3b34'];
+    const TRIM_COLORS = ['#f8fafc', '#e7e2d5', '#272c33', '#4b5563'];
+
+    const LAYER_DEFS = [
+      { key: 'foundation', label: 'Foundation Slab' },
+      { key: 'framing', label: 'Wall Framing' },
+      { key: 'trusses', label: 'Roof Trusses' },
+      { key: 'sheathing', label: 'Sheathing (OSB)' },
+      { key: 'siding', label: 'Exterior Siding' },
+      { key: 'roofing', label: 'Roofing & Trim' },
+      { key: 'drywall', label: 'Interior Drywall' },
+      { key: 'openings', label: 'Doors & Windows' }
+    ];
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    let nextOpeningId = 1;
+    function getDefaultOpenings() {
+      return [
+        { id: nextOpeningId++, type: 'garage16', wall: 'front', u: 0, sill: 0, openAmount: 0, targetOpen: 0 },
+        { id: nextOpeningId++, type: 'entry36', wall: 'right', u: -5.5, sill: 0, openAmount: 0, targetOpen: 0 },
+        { id: nextOpeningId++, type: 'window36', wall: 'right', u: 3.5, sill: 32 * IN, openAmount: 0, targetOpen: 0 },
+        { id: nextOpeningId++, type: 'window36', wall: 'left', u: 0, sill: 32 * IN, openAmount: 0, targetOpen: 0 }
+      ];
+    }
+
+    const state = {
+      width: 24,
+      depth: 24,
+      wallHeight: 9,
+      studSize: '2x4',
+      pitch: 6,
+      sidingStyle: 'lap',
+      sidingColor: SIDING_COLORS[0],
+      roofingStyle: 'shingles',
+      roofingColor: ROOF_COLORS[0],
+      trimColor: TRIM_COLORS[0],
+      xray: false,
+      layers: {
+        foundation: true,
+        framing: true,
+        trusses: true,
+        sheathing: true,
+        siding: true,
+        roofing: true,
+        drywall: true,
+        openings: true
+      },
+      openings: getDefaultOpenings(),
+      selectedOpeningId: null,
+      placingType: null
+    };
+
+    const bom = {
+      studs: 0, plateLF: 0, trusses: 0, osbSheets: 0, drywallSheets: 0, sidingSqFt: 0, roofingSqFt: 0, concreteYd: 0
+    };
+
+    // =========================================================================
+    // 3. THREE.JS SCENE, LIGHTING & ENVIRONMENT
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+
+    // Soft daylight sky dome
+    const skyGeo = new THREE.SphereGeometry(220, 32, 20);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        topColor: { value: new THREE.Color('#7db4e8') },
+        bottomColor: { value: new THREE.Color('#eef5fc') }
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 bottomColor;
+        varying vec3 vWorldPos;
+        void main() {
+          float h = normalize(vWorldPos).y;
+          float t = pow(max(h, 0.0), 0.55);
+          gl_FragColor = vec4(mix(bottomColor, topColor, t), 1.0);
+        }
+      `
+    });
+    scene.add(new THREE.Mesh(skyGeo, skyMat));
+    scene.fog = new THREE.Fog('#e6eff7', 75, 195);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 400);
+    camera.position.set(28, 19, 32);
+
+    // --- Audio: positional door sounds (garage + entry) ---
+    const audioListener = new THREE.AudioListener();
+    camera.add(audioListener);
+    const audioLoader = new THREE.AudioLoader();
+
+    // Registry of door sounds. Each entry gets its own PositionalAudio + duration.
+    const doorSounds = {
+      garageOpen: { file: 'garage_door_open.ogg', audio: null, duration: 0, ready: false },
+      entryOpen:  { file: 'entry_door_open.ogg',  audio: null, duration: 0, ready: false },
+      entryClose: { file: 'entry_door_close.ogg', audio: null, duration: 0, ready: false }
+    };
+    for (const key of Object.keys(doorSounds)) {
+      const s = doorSounds[key];
+      const audio = new THREE.PositionalAudio(audioListener);
+      audio.setRefDistance(6);
+      audio.setRolloffFactor(1.2);
+      audio.setVolume(0.9);
+      scene.add(audio);
+      s.audio = audio;
+      audioLoader.load(s.file, (buffer) => {
+        audio.setBuffer(buffer);
+        s.duration = buffer.duration;
+        s.ready = true;
+        console.log('Door sound loaded:', s.file, s.duration.toFixed(2) + 's');
+      }, undefined, (err) => {
+        console.warn('Could not load ' + s.file, err);
+      });
+    }
+
+    // Picks the right clip for an opening + direction, plays it positioned at the
+    // door, and syncs the door animation (open or close) to the clip length.
+    function playDoorSound(op) {
+      const category = CATALOG[op.type].category;
+      const opening = op.targetOpen > 0.5;
+      let key = null;
+      if (category === 'garage') key = 'garageOpen';
+      else if (category === 'entry') key = opening ? 'entryOpen' : 'entryClose';
+      if (!key) return; // windows have no sound
+
+      const s = doorSounds[key];
+      if (!s.ready) { console.warn('Door sound not loaded yet:', s.file); return; }
+
+      const spec = CATALOG[op.type];
+      const pos = wallToWorld(op.wall, op.u, op.sill + spec.roH / 2, 0);
+      s.audio.position.copy(pos);
+
+      // Entry-door close: fixed 750ms animation, with the sound fired 600ms in.
+      const isEntryClose = (category === 'entry' && !opening);
+      const animDuration = isEntryClose ? 0.75 : s.duration;
+      const soundDelay = isEntryClose ? 0.6 : 0;
+
+      op.animFrom = op.openAmount;
+      op.animTo = op.targetOpen;
+      op.animStartTime = performance.now() / 1000;
+      op.animDuration = animDuration;
+
+      const ctx = audioListener.context;
+      const start = () => {
+        if (s.audio.isPlaying) s.audio.stop();
+        s.audio.play();
+      };
+
+      if (soundDelay > 0) {
+        // Defer the sound; the animate loop fires it once the delay elapses.
+        op.pendingSound = { audio: s.audio, delay: soundDelay, fired: false };
+      } else {
+        op.pendingSound = null;
+        if (ctx.state === 'suspended') {
+          ctx.resume().then(start).catch(err => console.warn('Audio resume failed', err));
+        } else {
+          start();
+        }
+      }
+    }
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.maxPolarAngle = Math.PI / 2 - 0.02;
+    controls.minDistance = 8;
+    controls.maxDistance = 105;
+    controls.target.set(0, 4.5, 0);
+    controls.update();
+
+    // Warm sunlit lighting + interior overhead fill light
+    const hemiLight = new THREE.HemisphereLight('#f2f8ff', '#8ea37e', 0.72);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight('#fff5e4', 1.65);
+    sunLight.position.set(32, 46, 28);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 5;
+    sunLight.shadow.camera.far = 140;
+    const shadowBound = 38;
+    sunLight.shadow.camera.left = -shadowBound;
+    sunLight.shadow.camera.right = shadowBound;
+    sunLight.shadow.camera.top = shadowBound;
+    sunLight.shadow.camera.bottom = -shadowBound;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    const fillLight = new THREE.DirectionalLight('#c9e0ff', 0.35);
+    fillLight.position.set(-28, 18, -24);
+    scene.add(fillLight);
+
+    // Interior overhead shop light (enhances Interior Walk-In view)
+    const interiorLight = new THREE.PointLight('#fff6e8', 0.6, 55, 1.4);
+    interiorLight.position.set(0, 7.8, 0);
+    scene.add(interiorLight);
+
+    // Lush subtle ground plane
+    const groundGeo = new THREE.CircleGeometry(140, 64);
+    groundGeo.rotateX(-Math.PI / 2);
+    const groundMat = new THREE.MeshStandardMaterial({ color: '#9ab382', roughness: 0.96, metalness: 0.0 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.position.y = -SLAB_THICK - 0.06;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // Construction-phase scene groups
+    const groups = {
+      foundation: new THREE.Group(),
+      framing: new THREE.Group(),
+      trusses: new THREE.Group(),
+      sheathing: new THREE.Group(),
+      siding: new THREE.Group(),
+      roofing: new THREE.Group(),
+      drywall: new THREE.Group(),
+      openings: new THREE.Group()
+    };
+    Object.values(groups).forEach(g => scene.add(g));
+
+    // Interactive overlay groups
+    const handlesGroup = new THREE.Group();
+    const snapGuidesGroup = new THREE.Group();
+    const ghostGroup = new THREE.Group();
+    scene.add(handlesGroup, snapGuidesGroup, ghostGroup);
+
+    // =========================================================================
+    // 4. PROCEDURAL CANVAS TEXTURES & MATERIALS
+    // =========================================================================
+    function makeProceduralTexture(type, baseColor) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = baseColor;
+      ctx.fillRect(0, 0, 256, 256);
+
+      if (type === 'lap') {
+        const courses = 8;
+        const step = 256 / courses;
+        for (let i = 0; i < courses; i++) {
+          const y = i * step;
+          const grad = ctx.createLinearGradient(0, y, 0, y + step);
+          grad.addColorStop(0, 'rgba(255,255,255,0.08)');
+          grad.addColorStop(0.82, 'rgba(0,0,0,0.02)');
+          grad.addColorStop(0.95, 'rgba(0,0,0,0.22)');
+          grad.addColorStop(1, 'rgba(0,0,0,0.32)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, y, 256, step);
+        }
+      } else if (type === 'board') {
+        const cols = 4;
+        const step = 256 / cols;
+        for (let i = 0; i < cols; i++) {
+          const x = i * step;
+          ctx.fillStyle = 'rgba(0,0,0,0.16)';
+          ctx.fillRect(x, 0, 4, 256);
+          ctx.fillStyle = 'rgba(255,255,255,0.14)';
+          ctx.fillRect(x + 4, 0, 10, 256);
+          ctx.fillStyle = 'rgba(0,0,0,0.12)';
+          ctx.fillRect(x + 14, 0, 3, 256);
+        }
+      } else if (type === 'stucco') {
+        for (let i = 0; i < 4500; i++) {
+          const x = Math.random() * 256;
+          const y = Math.random() * 256;
+          ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+          ctx.fillRect(x, y, 2, 2);
+        }
+      } else if (type === 'shingles') {
+        const rows = 8;
+        const rh = 256 / rows;
+        for (let r = 0; r < rows; r++) {
+          const y = r * rh;
+          ctx.fillStyle = 'rgba(0,0,0,0.26)';
+          ctx.fillRect(0, y + rh - 3, 256, 3);
+          const offset = (r % 2) * 32;
+          for (let c = -1; c < 5; c++) {
+            const x = c * 64 + offset;
+            ctx.fillStyle = (c + r) % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)';
+            ctx.fillRect(x, y, 62, rh - 3);
+            ctx.fillStyle = 'rgba(0,0,0,0.28)';
+            ctx.fillRect(x + 62, y, 2, rh);
+          }
+        }
+      } else if (type === 'metal') {
+        const ribs = 4;
+        const step = 256 / ribs;
+        for (let i = 0; i < ribs; i++) {
+          const x = i * step;
+          ctx.fillStyle = 'rgba(255,255,255,0.18)';
+          ctx.fillRect(x, 0, 5, 256);
+          ctx.fillStyle = 'rgba(0,0,0,0.24)';
+          ctx.fillRect(x + 5, 0, 4, 256);
+        }
+      } else if (type === 'osb') {
+        for (let i = 0; i < 1200; i++) {
+          ctx.save();
+          ctx.translate(Math.random() * 256, Math.random() * 256);
+          ctx.rotate(Math.random() * Math.PI);
+          ctx.fillStyle = Math.random() > 0.5 ? 'rgba(120,78,34,0.22)' : 'rgba(225,185,120,0.22)';
+          ctx.fillRect(-10, -3, 20, 6);
+          ctx.restore();
+        }
+        ctx.strokeStyle = 'rgba(70,45,20,0.45)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(1.5, 1.5, 253, 253);
+      } else if (type === 'concrete') {
+        for (let i = 0; i < 3000; i++) {
+          ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)';
+          ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+        }
+        ctx.strokeStyle = 'rgba(80,85,90,0.32)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(1, 1, 254, 254);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    // -------------------------------------------------------------------------
+    // High-fidelity shingle texture: 512² canvas, seeded noise, layered tabs,
+    // plus a matching grayscale bump map so courses catch light/shadow.
+    // Returns { map, bumpMap }.
+    // -------------------------------------------------------------------------
+    function seededRandom(seed) {
+      let s = seed >>> 0;
+      return () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+    }
+
+    function hexToRgb(hex) {
+      const n = parseInt(hex.replace('#', ''), 16);
+      return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+    }
+
+    // Real-world shingle proportions baked into the tile:
+    //   5 tabs across (each 5" wide) x 5 courses down (each 6" tall)
+    // => one texture tile represents 25" x 30" (2.083 ft x 2.5 ft).
+    // SHINGLE_TILE_FT is the physical size of one tile used for UV scaling.
+    const SHINGLE_TABS = 5;
+    const SHINGLE_COURSES = 5;
+    const SHINGLE_TAB_IN = 5;
+    const SHINGLE_COURSE_IN = 6;
+    const SHINGLE_TILE_W_FT = (SHINGLE_TABS * SHINGLE_TAB_IN) / 12;   // 2.083 ft
+    const SHINGLE_TILE_H_FT = (SHINGLE_COURSES * SHINGLE_COURSE_IN) / 12; // 2.5 ft
+
+    function makeShingleTexture(baseColor) {
+      const SIZE = 512;
+      const rows = SHINGLE_COURSES;
+      const rh = SIZE / rows;
+      const tabW = SIZE / SHINGLE_TABS;
+      const rand = seededRandom(0x5eed);
+      const base = hexToRgb(baseColor);
+
+      // --- Color canvas ---
+      const colorCanvas = document.createElement('canvas');
+      colorCanvas.width = colorCanvas.height = SIZE;
+      const cctx = colorCanvas.getContext('2d');
+      cctx.fillStyle = baseColor;
+      cctx.fillRect(0, 0, SIZE, SIZE);
+
+      // --- Bump canvas (grayscale height) ---
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = bumpCanvas.height = SIZE;
+      const bctx = bumpCanvas.getContext('2d');
+      bctx.fillStyle = '#808080';
+      bctx.fillRect(0, 0, SIZE, SIZE);
+
+      for (let r = 0; r < rows; r++) {
+        const y = r * rh;
+        const offset = (r % 2) * (tabW / 2);
+
+        // Course shadow line (dark) + bump recess
+        cctx.fillStyle = 'rgba(0,0,0,0.34)';
+        cctx.fillRect(0, y + rh - 4, SIZE, 4);
+        bctx.fillStyle = '#2a2a2a';
+        bctx.fillRect(0, y + rh - 4, SIZE, 4);
+
+        for (let c = -1; c <= SIZE / tabW; c++) {
+          const x = c * tabW + offset;
+          // Per-tab tonal variation (deterministic)
+          const tint = (rand() - 0.5) * 0.16;
+          const shade = tint >= 0 ? 255 : 0;
+          cctx.fillStyle = `rgba(${shade},${shade},${shade},${Math.abs(tint)})`;
+          cctx.fillRect(x, y, tabW - 3, rh - 4);
+
+          // Tab face height (slightly raised) in bump map
+          const bh = 128 + Math.floor((rand() - 0.5) * 40);
+          bctx.fillStyle = `rgb(${bh},${bh},${bh})`;
+          bctx.fillRect(x, y, tabW - 3, rh - 4);
+
+          // Vertical keyway (dark seam) + bump groove
+          cctx.fillStyle = 'rgba(0,0,0,0.42)';
+          cctx.fillRect(x + tabW - 3, y, 3, rh);
+          bctx.fillStyle = '#1e1e1e';
+          bctx.fillRect(x + tabW - 3, y, 3, rh);
+
+          // Top edge highlight on each tab (catches light)
+          cctx.fillStyle = 'rgba(255,255,255,0.10)';
+          cctx.fillRect(x, y, tabW - 3, 2);
+        }
+      }
+
+      // --- Per-pixel asphalt grain via ImageData (both canvases) ---
+      const cImg = cctx.getImageData(0, 0, SIZE, SIZE);
+      const bImg = bctx.getImageData(0, 0, SIZE, SIZE);
+      const cd = cImg.data, bd = bImg.data;
+      for (let i = 0; i < cd.length; i += 4) {
+        const n = (rand() - 0.5) * 26;          // color grain
+        cd[i]     = Math.max(0, Math.min(255, cd[i] + n));
+        cd[i + 1] = Math.max(0, Math.min(255, cd[i + 1] + n));
+        cd[i + 2] = Math.max(0, Math.min(255, cd[i + 2] + n));
+        const bn = (rand() - 0.5) * 30;          // height grain
+        const bv = Math.max(0, Math.min(255, bd[i] + bn));
+        bd[i] = bd[i + 1] = bd[i + 2] = bv;
+      }
+      cctx.putImageData(cImg, 0, 0);
+      bctx.putImageData(bImg, 0, 0);
+
+      const map = new THREE.CanvasTexture(colorCanvas);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 8;
+
+      const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+      bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+      bumpMap.anisotropy = 8;
+
+      return { map, bumpMap };
+    }
+
+    const materials = {
+      stud: new THREE.MeshStandardMaterial({ color: '#deb887', roughness: 0.82 }),
+      ptPlate: new THREE.MeshStandardMaterial({ color: '#9f9b6e', roughness: 0.85 }),
+      header: new THREE.MeshStandardMaterial({ color: '#cfa36e', roughness: 0.78 }),
+      truss: new THREE.MeshStandardMaterial({ color: '#e5c496', roughness: 0.82 }),
+      osb: new THREE.MeshStandardMaterial({ map: makeProceduralTexture('osb', '#cfa264'), roughness: 0.88 }),
+      drywall: new THREE.MeshStandardMaterial({ color: '#f1f0ec', roughness: 0.92 }),
+      concrete: new THREE.MeshStandardMaterial({ map: makeProceduralTexture('concrete', '#b8bdc2'), roughness: 0.86 }),
+      gravel: new THREE.MeshStandardMaterial({ color: '#9a968c', roughness: 0.98 }),
+      siding: new THREE.MeshStandardMaterial({ roughness: 0.72 }),
+      roofing: new THREE.MeshStandardMaterial({ roughness: 0.78 }),
+      trim: new THREE.MeshStandardMaterial({ color: state.trimColor, roughness: 0.45 }),
+      doorPanel: new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.52 }),
+      entryLeaf: new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.48 }),
+      glass: new THREE.MeshPhysicalMaterial({
+        color: '#a8d1f0', roughness: 0.08, metalness: 0.1, transmission: 0.55, transparent: true, opacity: 0.62
+      }),
+      darkMetal: new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.35, metalness: 0.7 }),
+      brass: new THREE.MeshStandardMaterial({ color: '#d4af37', roughness: 0.25, metalness: 0.85 }),
+      handleIdle: new THREE.MeshStandardMaterial({ color: '#f59e0b', emissive: '#b45309', emissiveIntensity: 0.35, roughness: 0.3 }),
+      handleHover: new THREE.MeshStandardMaterial({ color: '#fbbf24', emissive: '#d97706', emissiveIntensity: 0.7, roughness: 0.25 }),
+      ghost: new THREE.MeshStandardMaterial({ color: '#ec4899', transparent: true, opacity: 0.45, roughness: 0.4 }),
+      selectOutline: new THREE.MeshBasicMaterial({ color: '#3b82f6', wireframe: true })
+    };
+
+    function refreshProceduralMaterials() {
+      if (materials.siding.map) materials.siding.map.dispose();
+      materials.siding.map = makeProceduralTexture(state.sidingStyle, state.sidingColor);
+      materials.siding.map.repeat.set(0.25, 0.25);
+      materials.siding.needsUpdate = true;
+
+      if (materials.roofing.map) materials.roofing.map.dispose();
+      if (materials.roofing.bumpMap) materials.roofing.bumpMap.dispose();
+      if (state.roofingStyle === 'shingles') {
+        const tex = makeShingleTexture(state.roofingColor);
+        materials.roofing.map = tex.map;
+        materials.roofing.bumpMap = tex.bumpMap;
+        materials.roofing.bumpScale = 0.06;
+        // UVs already encode real-world tiling; no extra repeat.
+        materials.roofing.map.repeat.set(1, 1);
+        materials.roofing.bumpMap.repeat.set(1, 1);
+      } else {
+        materials.roofing.map = makeProceduralTexture(state.roofingStyle, state.roofingColor);
+        materials.roofing.bumpMap = null;
+        materials.roofing.bumpScale = 1;
+        materials.roofing.map.repeat.set(0.25, 0.25);
+      }
+      materials.roofing.roughness = state.roofingStyle === 'metal' ? 0.38 : 0.85;
+      materials.roofing.metalness = state.roofingStyle === 'metal' ? 0.45 : 0.05;
+      materials.roofing.needsUpdate = true;
+
+      materials.trim.color.set(state.trimColor);
+      materials.osb.map.repeat.set(1 / 4, 1 / 8);
+      materials.concrete.map.repeat.set(0.125, 0.125);
+    }
+    refreshProceduralMaterials();
+
+    // =========================================================================
+    // 5. WALL COORDINATE HELPERS
+    // =========================================================================
+    const WALL_IDS = ['front', 'back', 'right', 'left'];
+
+    function getWallLength(wallId) {
+      return (wallId === 'front' || wallId === 'back') ? state.width : state.depth;
+    }
+
+    // Converts wall-local (u, y, outOffset) to world Vector3.
+    // outOffset = 0 is the exterior face of the framing studs.
+    function wallToWorld(wallId, u, y, outOffset = 0) {
+      const hw = state.width / 2;
+      const hd = state.depth / 2;
+      switch (wallId) {
+        case 'front': return new THREE.Vector3(u, y, hd + outOffset);
+        case 'back':  return new THREE.Vector3(-u, y, -hd - outOffset);
+        case 'right': return new THREE.Vector3(hw + outOffset, y, -u);
+        case 'left':  return new THREE.Vector3(-hw - outOffset, y, u);
+      }
+    }
+
+    function getWallRotationY(wallId) {
+      switch (wallId) {
+        case 'front': return 0;
+        case 'back':  return Math.PI;
+        case 'right': return Math.PI / 2;
+        case 'left':  return -Math.PI / 2;
+      }
+    }
+
+    function worldToWallU(wallId, worldPt) {
+      switch (wallId) {
+        case 'front': return worldPt.x;
+        case 'back':  return -worldPt.x;
+        case 'right': return -worldPt.z;
+        case 'left':  return worldPt.z;
+      }
+    }
+
+    function fmtFeetInches(feet) {
+      const totalIn = Math.round(feet * 12);
+      const ft = Math.floor(totalIn / 12);
+      const inch = totalIn % 12;
+      return `${ft}' ${inch}"`;
+    }
+
+    // =========================================================================
+    // 6. STRUCTURAL ENGINE (GPU INSTANCED FRAMING + CUTOUT SHAPES + OPENINGS)
+    // =========================================================================
+    function clearGroup(group) {
+      while (group.children.length > 0) {
+        const obj = group.children[0];
+        group.remove(obj);
+        obj.traverse(child => {
+          if (child.geometry && child.geometry !== unitBoxGeo) {
+            child.geometry.dispose();
+          }
+        });
+      }
+    }
+
+    const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const dummy = new THREE.Object3D();
+
+    function buildInstancedLumber(bucket, mat, targetGroup) {
+      if (bucket.length === 0) return;
+      const inst = new THREE.InstancedMesh(unitBoxGeo, mat, bucket.length);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      for (let i = 0; i < bucket.length; i++) {
+        const b = bucket[i];
+        dummy.position.copy(b.pos);
+        dummy.quaternion.copy(b.quat);
+        dummy.scale.copy(b.scale);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      targetGroup.add(inst);
+    }
+
+    // Map of openingId -> { op, group, animData }
+    const openingMeshes = new Map();
+
+    // Build an interactive Door or Window assembly in local wall coordinates
+    function buildOpeningAssembly(op) {
+      const spec = CATALOG[op.type];
+      const lumber = LUMBER[state.studSize];
+      const wallDepth = lumber.depth + OSB_THICK + SIDING_THICK + DRYWALL_THICK;
+      const extFace = OSB_THICK + SIDING_THICK;
+      const intFace = -lumber.depth - DRYWALL_THICK;
+
+      const root = new THREE.Group();
+      const basePos = wallToWorld(op.wall, op.u, op.sill, 0);
+      root.position.copy(basePos);
+      root.rotation.y = getWallRotationY(op.wall);
+      root.userData = { openingId: op.id };
+
+      // Helper to tag every mesh inside the opening for raycasting
+      function addPart(geo, mat, x, y, z, parent = root) {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.userData = { openingId: op.id };
+        parent.add(m);
+        return m;
+      }
+
+      // Exterior casing trim around all openings
+      const trimW = 0.28;
+      const trimD = 0.08;
+      const trimZ = extFace + trimD / 2;
+      addPart(new THREE.BoxGeometry(trimW, spec.h + trimW, trimD), materials.trim, -spec.w / 2 - trimW / 2, (spec.h + trimW) / 2, trimZ);
+      addPart(new THREE.BoxGeometry(trimW, spec.h + trimW, trimD), materials.trim, spec.w / 2 + trimW / 2, (spec.h + trimW) / 2, trimZ);
+      addPart(new THREE.BoxGeometry(spec.w + trimW * 2, trimW, trimD), materials.trim, 0, spec.h + trimW / 2, trimZ);
+
+      // Jamb liners
+      const jambT = 0.08;
+      const jambZ = (extFace + intFace) / 2;
+      addPart(new THREE.BoxGeometry(jambT, spec.h, wallDepth), materials.trim, -spec.w / 2 + jambT / 2, spec.h / 2, jambZ);
+      addPart(new THREE.BoxGeometry(jambT, spec.h, wallDepth), materials.trim, spec.w / 2 - jambT / 2, spec.h / 2, jambZ);
+      addPart(new THREE.BoxGeometry(spec.w, jambT, wallDepth), materials.trim, 0, spec.h - jambT / 2, jambZ);
+
+      let animData = { category: spec.category };
+
+      if (spec.category === 'garage') {
+        // 4 articulated horizontal sectional panels + interior overhead tracks
+        const panelCount = 4;
+        const panelH = spec.h / panelCount;
+        const panels = [];
+        for (let i = 0; i < panelCount; i++) {
+          const pGroup = new THREE.Group();
+          pGroup.userData = { openingId: op.id };
+          const pMesh = addPart(new THREE.BoxGeometry(spec.w - 0.14, panelH - 0.03, 0.14), materials.doorPanel, 0, 0, 0, pGroup);
+          // Subtle recessed decorative panel accents
+          const cols = spec.w > 12 ? 4 : 2;
+          const insetW = (spec.w - 1.2) / cols - 0.28;
+          for (let c = 0; c < cols; c++) {
+            const cx = -spec.w / 2 + 0.6 + (c + 0.5) * ((spec.w - 1.2) / cols);
+            addPart(new THREE.BoxGeometry(insetW, panelH * 0.52, 0.03), materials.trim, cx, 0, 0.075, pGroup);
+          }
+          // Top row glass lites
+          if (i === panelCount - 1) {
+            for (let c = 0; c < cols; c++) {
+              const cx = -spec.w / 2 + 0.6 + (c + 0.5) * ((spec.w - 1.2) / cols);
+              addPart(new THREE.BoxGeometry(insetW * 0.85, panelH * 0.42, 0.05), materials.glass, cx, 0, 0.078, pGroup);
+            }
+          }
+          root.add(pGroup);
+          panels.push({ group: pGroup, index: i, panelH });
+        }
+
+        // Interior vertical & horizontal overhead tracks
+        const trackZ = intFace - 0.18;
+        const trackTopY = spec.h + 0.65;
+        const trackRun = spec.h + 1.0;
+        for (const side of [-1, 1]) {
+          const tx = side * (spec.w / 2 + 0.06);
+          addPart(new THREE.BoxGeometry(0.08, spec.h + 0.5, 0.08), materials.darkMetal, tx, (spec.h + 0.5) / 2, trackZ);
+          addPart(new THREE.BoxGeometry(0.08, 0.08, trackRun), materials.darkMetal, tx, trackTopY, trackZ - trackRun / 2);
+          // Ceiling hanger bracket
+          addPart(new THREE.BoxGeometry(0.06, Math.max(0.4, state.wallHeight - trackTopY), 0.06), materials.darkMetal, tx, (state.wallHeight + trackTopY) / 2, trackZ - trackRun + 0.4);
+        }
+
+        animData = { category: 'garage', panels, spec, trackZ, trackTopY };
+      } else if (spec.category === 'entry') {
+        // Swinging entry door hinged on the left jamb
+        const hingePivot = new THREE.Group();
+        hingePivot.position.set(-spec.w / 2 + 0.08, 0, intFace + 0.12);
+        hingePivot.userData = { openingId: op.id };
+        root.add(hingePivot);
+
+        const leafW = spec.w - 0.16;
+        const leafH = spec.h - 0.12;
+        addPart(new THREE.BoxGeometry(leafW, leafH, 0.15), materials.entryLeaf, leafW / 2, leafH / 2 + 0.04, 0, hingePivot);
+        // Upper glass lite + brass handles (both sides)
+        addPart(new THREE.BoxGeometry(leafW * 0.58, leafH * 0.34, 0.17), materials.glass, leafW / 2, leafH * 0.72, 0, hingePivot);
+        addPart(new THREE.SphereGeometry(0.1, 12, 12), materials.brass, leafW - 0.25, 3.0, 0.14, hingePivot);
+        addPart(new THREE.SphereGeometry(0.1, 12, 12), materials.brass, leafW - 0.25, 3.0, -0.14, hingePivot);
+
+        animData = { category: 'entry', hingePivot };
+      } else if (spec.category === 'window') {
+        // Bottom sill trim
+        addPart(new THREE.BoxGeometry(spec.w + trimW * 2.3, 0.16, 0.26), materials.trim, 0, -0.05, extFace + 0.08);
+        // Bottom jamb
+        addPart(new THREE.BoxGeometry(spec.w, jambT, wallDepth), materials.trim, 0, jambT / 2, jambZ);
+
+        const sashW = spec.w - 0.2;
+        const sashH = (spec.h - 0.2) / 2;
+        const frameT = 0.1;
+
+        function buildSash(zOffset, yBase) {
+          const g = new THREE.Group();
+          g.position.set(0, yBase, zOffset);
+          g.userData = { openingId: op.id };
+          addPart(new THREE.BoxGeometry(sashW, frameT, 0.1), materials.trim, 0, sashH / 2 - frameT / 2, 0, g);
+          addPart(new THREE.BoxGeometry(sashW, frameT, 0.1), materials.trim, 0, -sashH / 2 + frameT / 2, 0, g);
+          addPart(new THREE.BoxGeometry(frameT, sashH, 0.1), materials.trim, -sashW / 2 + frameT / 2, 0, 0, g);
+          addPart(new THREE.BoxGeometry(frameT, sashH, 0.1), materials.trim, sashW / 2 - frameT / 2, 0, 0, g);
+          // Center muntin + glass pane
+          addPart(new THREE.BoxGeometry(0.04, sashH - frameT, 0.04), materials.trim, 0, 0, 0, g);
+          addPart(new THREE.BoxGeometry(sashW - frameT * 2, sashH - frameT * 2, 0.03), materials.glass, 0, 0, 0, g);
+          root.add(g);
+          return g;
+        }
+
+        // Upper fixed sash & lower sliding sash
+        buildSash(jambZ + 0.06, spec.h - 0.1 - sashH / 2);
+        const lowerSash = buildSash(jambZ - 0.06, 0.1 + sashH / 2);
+        const closedY = 0.1 + sashH / 2;
+        animData = { category: 'window', lowerSash, closedY, maxSlide: sashH - 0.18 };
+      }
+
+      // Highlight wireframe if selected
+      if (state.selectedOpeningId === op.id) {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(spec.roW + 0.12, spec.roH + 0.12, wallDepth + 0.25), materials.selectOutline);
+        hl.position.set(0, spec.roH / 2, jambZ);
+        root.add(hl);
+      }
+
+      updateOpeningAnimation(op, animData);
+      groups.openings.add(root);
+      openingMeshes.set(op.id, { op, group: root, animData });
+    }
+
+    function updateOpeningAnimation(op, animData) {
+      const amt = THREE.MathUtils.clamp(op.openAmount, 0, 1);
+      if (animData.category === 'garage') {
+        const { panels, spec, trackZ, trackTopY } = animData;
+        const travel = amt * (spec.h - 0.35);
+        const curveStart = spec.h - 0.55;
+        const curveLen = 1.1;
+
+        for (const p of panels) {
+          const baseCenterY = (p.index + 0.5) * p.panelH;
+          const s = baseCenterY + travel;
+          if (s <= curveStart) {
+            p.group.position.set(0, s, trackZ + 0.16);
+            p.group.rotation.x = 0;
+          } else if (s < curveStart + curveLen) {
+            const t = (s - curveStart) / curveLen;
+            const angle = t * (Math.PI / 2);
+            const r = curveLen / (Math.PI / 2);
+            p.group.position.set(
+              0,
+              curveStart + Math.sin(angle) * r,
+              trackZ + 0.16 - (1 - Math.cos(angle)) * r
+            );
+            p.group.rotation.x = -angle;
+          } else {
+            const horiz = s - (curveStart + curveLen);
+            const r = curveLen / (Math.PI / 2);
+            p.group.position.set(0, Math.min(trackTopY, curveStart + r), trackZ + 0.16 - r - horiz);
+            p.group.rotation.x = -Math.PI / 2;
+          }
+        }
+      } else if (animData.category === 'entry') {
+        // Swing 90 degrees inward
+        animData.hingePivot.rotation.y = amt * (Math.PI / 2);
+      } else if (animData.category === 'window') {
+        animData.lowerSash.position.y = animData.closedY + amt * animData.maxSlide;
+      }
+    }
+
+    function rebuildStructure() {
+      Object.values(groups).forEach(clearGroup);
+      openingMeshes.clear();
+
+      const W = state.width;
+      const D = state.depth;
+      const H = state.wallHeight;
+      const lumber = LUMBER[state.studSize];
+      const t = lumber.thick; // 1.5"
+      const d = lumber.depth; // 3.5" or 5.5"
+      const pitchSlope = state.pitch / 12;
+      const ridgeRise = (W / 2) * pitchSlope;
+
+      interiorLight.position.set(0, H - 1.0, 0);
+
+      // Clamp openings to fit current wall dimensions
+      for (const op of state.openings) {
+        const spec = CATALOG[op.type];
+        const halfWall = getWallLength(op.wall) / 2;
+        const maxU = Math.max(0, halfWall - spec.roW / 2 - 0.5);
+        op.u = THREE.MathUtils.clamp(op.u, -maxU, maxU);
+        if (spec.category === 'window') {
+          const maxSill = Math.max(1, H - spec.roH - 0.75);
+          op.sill = THREE.MathUtils.clamp(op.sill, 1, maxSill);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // A. FOUNDATION (Concrete Slab + Gravel Apron)
+      // -----------------------------------------------------------------------
+      const slabGeo = new THREE.BoxGeometry(W, SLAB_THICK, D);
+      const slabMesh = new THREE.Mesh(slabGeo, materials.concrete);
+      slabMesh.position.set(0, -SLAB_THICK / 2, 0);
+      slabMesh.receiveShadow = true;
+      slabMesh.castShadow = true;
+      groups.foundation.add(slabMesh);
+
+      const gravelGeo = new THREE.BoxGeometry(W + 4, 0.12, D + 4);
+      const gravelMesh = new THREE.Mesh(gravelGeo, materials.gravel);
+      gravelMesh.position.set(0, -SLAB_THICK - 0.01, 0);
+      gravelMesh.receiveShadow = true;
+      groups.foundation.add(gravelMesh);
+
+      bom.concreteYd = (W * D * SLAB_THICK) / 27;
+
+      // -----------------------------------------------------------------------
+      // B. WALL FRAMING (GPU InstancedMesh)
+      // -----------------------------------------------------------------------
+      const studBucket = [];
+      const ptBucket = [];
+      const headerBucket = [];
+      const trussBucket = [];
+
+      let totalStudCount = 0;
+      let totalPlateLF = 0;
+
+      function addWallMember(bucket, wallId, uCenter, yCenter, outCenter, lenU, lenY, lenOut) {
+        const pos = wallToWorld(wallId, uCenter, yCenter, outCenter);
+        const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), getWallRotationY(wallId));
+        bucket.push({ pos, quat, scale: new THREE.Vector3(lenU, lenY, lenOut) });
+      }
+
+      for (const wallId of WALL_IDS) {
+        const isSide = (wallId === 'left' || wallId === 'right');
+        const wallLen = getWallLength(wallId);
+        const trimEnd = isSide ? d : 0;
+        const startU = -wallLen / 2 + trimEnd;
+        const endU = wallLen / 2 - trimEnd;
+        const frameLen = endU - startU;
+        const outMid = -d / 2;
+
+        const wallOps = state.openings
+          .filter(o => o.wall === wallId)
+          .map(o => {
+            const spec = CATALOG[o.type];
+            return {
+              op: o, spec,
+              left: o.u - spec.roW / 2,
+              right: o.u + spec.roW / 2,
+              bottom: o.sill,
+              top: o.sill + spec.roH
+            };
+          })
+          .sort((a, b) => a.left - b.left);
+
+        // 1. Bottom Plate (Pressure-treated, cut out at floor-level doors)
+        const floorCuts = wallOps.filter(o => o.bottom < 0.05);
+        let cursor = startU;
+        for (const cut of floorCuts) {
+          if (cut.left > cursor + 0.05) {
+            const segLen = cut.left - cursor;
+            addWallMember(ptBucket, wallId, cursor + segLen / 2, t / 2, outMid, segLen, t, d);
+            totalPlateLF += segLen;
+          }
+          cursor = Math.max(cursor, cut.right);
+        }
+        if (endU > cursor + 0.05) {
+          const segLen = endU - cursor;
+          addWallMember(ptBucket, wallId, cursor + segLen / 2, t / 2, outMid, segLen, t, d);
+          totalPlateLF += segLen;
+        }
+
+        // 2. Double Top Plates
+        addWallMember(studBucket, wallId, 0, H - t * 1.5, outMid, frameLen, t, d);
+        addWallMember(studBucket, wallId, 0, H - t * 0.5, outMid, wallLen, t, d);
+        totalPlateLF += frameLen + wallLen;
+
+        // 3. Common Studs (16" O.C.) + End Studs
+        const studH = H - t * 3;
+        const studY = t + studH / 2;
+        const studPositions = [startU + t / 2, endU - t / 2];
+        for (let u = startU + STUD_OC; u < endU - t; u += STUD_OC) {
+          studPositions.push(u);
+        }
+
+        for (const su of studPositions) {
+          const blocked = wallOps.some(o => su > o.left - t * 2.1 && su < o.right + t * 2.1);
+          if (!blocked) {
+            addWallMember(studBucket, wallId, su, studY, outMid, t, studH, d);
+            totalStudCount++;
+          }
+        }
+
+        // 4. Rough Opening Framing (Kings, Jacks, Headers, Sills, Cripples)
+        for (const o of wallOps) {
+          const headerBottom = o.top;
+          const headerH = Math.min(o.spec.headerH, Math.max(3.5 * IN, (H - t * 2) - headerBottom));
+          const headerTop = headerBottom + headerH;
+
+          // King Studs
+          addWallMember(studBucket, wallId, o.left - t * 1.5, studY, outMid, t, studH, d);
+          addWallMember(studBucket, wallId, o.right + t * 1.5, studY, outMid, t, studH, d);
+          totalStudCount += 2;
+
+          // Jack/Trimmer Studs
+          const jackBottom = o.bottom < 0.05 ? 0 : t;
+          const jackH = headerBottom - jackBottom;
+          if (jackH > 0.1) {
+            addWallMember(studBucket, wallId, o.left - t * 0.5, jackBottom + jackH / 2, outMid, t, jackH, d);
+            addWallMember(studBucket, wallId, o.right + t * 0.5, jackBottom + jackH / 2, outMid, t, jackH, d);
+            totalStudCount += 2;
+          }
+
+          // Header Beam
+          const headerLen = (o.right - o.left) + t * 2;
+          addWallMember(headerBucket, wallId, o.op.u, headerBottom + headerH / 2, outMid, headerLen, headerH, d);
+
+          // Top Cripples
+          const topCrippleH = (H - t * 2) - headerTop;
+          if (topCrippleH > 0.08) {
+            for (let cu = o.left + STUD_OC * 0.5; cu < o.right - 0.1; cu += STUD_OC) {
+              addWallMember(studBucket, wallId, cu, headerTop + topCrippleH / 2, outMid, t, topCrippleH, d);
+              totalStudCount++;
+            }
+          }
+
+          // Window Sill & Bottom Cripples
+          if (o.bottom > 0.2) {
+            const sillLen = o.right - o.left;
+            addWallMember(studBucket, wallId, o.op.u, o.bottom - t / 2, outMid, sillLen, t, d);
+            const botCrippleH = (o.bottom - t) - t;
+            if (botCrippleH > 0.08) {
+              for (let cu = o.left + STUD_OC * 0.5; cu < o.right - 0.1; cu += STUD_OC) {
+                addWallMember(studBucket, wallId, cu, t + botCrippleH / 2, outMid, t, botCrippleH, d);
+                totalStudCount++;
+              }
+            }
+          }
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // C. ROOF TRUSSES (Engineered Fink W-Web, 24" O.C.)
+      // -----------------------------------------------------------------------
+      const trussCount = Math.floor(D / TRUSS_OC) + 1;
+      const trussChordW = 3.5 * IN;
+      const trussThick = 1.5 * IN;
+
+      function addBeam3D(bucket, p1, p2, height, thick) {
+        const dir = new THREE.Vector3().subVectors(p2, p1);
+        const len = dir.length();
+        if (len < 0.05) return;
+        const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+        const angle = Math.atan2(dir.y, dir.x);
+        const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle);
+        bucket.push({ pos: mid, quat, scale: new THREE.Vector3(len, height, thick) });
+      }
+
+      for (let i = 0; i < trussCount; i++) {
+        const z = -D / 2 + trussThick / 2 + (i / Math.max(1, trussCount - 1)) * (D - trussThick);
+        const yBase = H + trussChordW / 2;
+        const yRidge = H + ridgeRise;
+        const eaveDrop = EAVE_OVERHANG * pitchSlope;
+
+        const pLeftEave = new THREE.Vector3(-W / 2 - EAVE_OVERHANG, H - eaveDrop + trussChordW / 2, z);
+        const pRightEave = new THREE.Vector3(W / 2 + EAVE_OVERHANG, H - eaveDrop + trussChordW / 2, z);
+        const pRidge = new THREE.Vector3(0, yRidge + trussChordW / 2, z);
+        const pLeftWall = new THREE.Vector3(-W / 2, yBase, z);
+        const pRightWall = new THREE.Vector3(W / 2, yBase, z);
+
+        addBeam3D(trussBucket, pLeftWall, pRightWall, trussChordW, trussThick);
+        addBeam3D(trussBucket, pLeftEave, pRidge, trussChordW, trussThick);
+        addBeam3D(trussBucket, pRightEave, pRidge, trussChordW, trussThick);
+
+        if (i > 0 && i < trussCount - 1) {
+          const bL = new THREE.Vector3(-W / 6, yBase, z);
+          const bR = new THREE.Vector3(W / 6, yBase, z);
+          const tL = new THREE.Vector3(-W / 4, H + (W / 4) * pitchSlope, z);
+          const tR = new THREE.Vector3(W / 4, H + (W / 4) * pitchSlope, z);
+          addBeam3D(trussBucket, bL, tL, 2.5 * IN, trussThick);
+          addBeam3D(trussBucket, bR, tR, 2.5 * IN, trussThick);
+          addBeam3D(trussBucket, bL, pRidge, 2.5 * IN, trussThick);
+          addBeam3D(trussBucket, bR, pRidge, 2.5 * IN, trussThick);
+        } else {
+          for (let gx = -W / 2 + STUD_OC; gx < W / 2 - 0.5; gx += STUD_OC) {
+            const topY = H + (W / 2 - Math.abs(gx)) * pitchSlope - trussChordW * 0.5;
+            if (topY > H + 0.3) {
+              addBeam3D(trussBucket, new THREE.Vector3(gx, H + trussChordW, z), new THREE.Vector3(gx, topY, z), 2.5 * IN, trussThick);
+            }
+          }
+        }
+      }
+
+      buildInstancedLumber(studBucket, materials.stud, groups.framing);
+      buildInstancedLumber(ptBucket, materials.ptPlate, groups.framing);
+      buildInstancedLumber(headerBucket, materials.header, groups.framing);
+      buildInstancedLumber(trussBucket, materials.truss, groups.trusses);
+
+      bom.studs = totalStudCount;
+      bom.plateLF = Math.round(totalPlateLF);
+      bom.trusses = trussCount;
+
+      // -----------------------------------------------------------------------
+      // D. SHEATHING (OSB), EXTERIOR SIDING & INTERIOR DRYWALL (WITH CUTOUTS)
+      // -----------------------------------------------------------------------
+      let totalWallNetArea = 0;
+      let totalDrywallArea = 0;
+
+      function buildWallLayerMesh(wallId, outStart, thickness, mat, includeGable, targetGroup) {
+        const wallLen = getWallLength(wallId);
+        const hw = wallLen / 2;
+        const shape = new THREE.Shape();
+        shape.moveTo(-hw, 0);
+        shape.lineTo(hw, 0);
+        shape.lineTo(hw, H);
+        if (includeGable && (wallId === 'front' || wallId === 'back')) {
+          shape.lineTo(0, H + ridgeRise);
+        }
+        shape.lineTo(-hw, H);
+        shape.closePath();
+
+        let openingArea = 0;
+        const wallOps = state.openings.filter(o => o.wall === wallId);
+        for (const op of wallOps) {
+          const spec = CATALOG[op.type];
+          const l = op.u - spec.roW / 2;
+          const r = op.u + spec.roW / 2;
+          const b = Math.max(0.005, op.sill);
+          const top = op.sill + spec.roH;
+          const hole = new THREE.Path();
+          hole.moveTo(l, b);
+          hole.lineTo(r, b);
+          hole.lineTo(r, top);
+          hole.lineTo(l, top);
+          hole.closePath();
+          shape.holes.push(hole);
+          openingArea += spec.roW * spec.roH;
+        }
+
+        const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+
+        const basePos = wallToWorld(wallId, 0, 0, outStart);
+        mesh.position.copy(basePos);
+        mesh.rotation.y = getWallRotationY(wallId);
+        targetGroup.add(mesh);
+
+        const grossArea = wallLen * H + (includeGable && (wallId === 'front' || wallId === 'back') ? 0.5 * wallLen * ridgeRise : 0);
+        return Math.max(0, grossArea - openingArea);
+      }
+
+      for (const wallId of WALL_IDS) {
+        const area = buildWallLayerMesh(wallId, 0.002, OSB_THICK, materials.osb, true, groups.sheathing);
+        totalWallNetArea += area;
+
+        buildWallLayerMesh(wallId, 0.004 + OSB_THICK, SIDING_THICK, materials.siding, true, groups.siding);
+
+        const dwArea = buildWallLayerMesh(wallId, -d - DRYWALL_THICK - 0.002, DRYWALL_THICK, materials.drywall, false, groups.drywall);
+        totalDrywallArea += dwArea;
+      }
+
+      // Corner trim boards
+      const trimOut = OSB_THICK + SIDING_THICK + 0.02;
+      const cornerCoords = [
+        [W / 2 + trimOut, D / 2 + trimOut],
+        [-W / 2 - trimOut, D / 2 + trimOut],
+        [W / 2 + trimOut, -D / 2 - trimOut],
+        [-W / 2 - trimOut, -D / 2 - trimOut]
+      ];
+      for (const [cx, cz] of cornerCoords) {
+        const cGeo = new THREE.BoxGeometry(0.42, H + 0.05, 0.42);
+        const cMesh = new THREE.Mesh(cGeo, materials.trim);
+        cMesh.position.set(cx, H / 2, cz);
+        cMesh.castShadow = true;
+        groups.roofing.add(cMesh);
+      }
+
+      // -----------------------------------------------------------------------
+      // E. ROOFING DECK, SHINGLES/METAL & FASCIA TRIM
+      // -----------------------------------------------------------------------
+      const halfSpan = W / 2 + EAVE_OVERHANG;
+      const slopeLen = Math.hypot(halfSpan, halfSpan * pitchSlope);
+      const slopeAngle = Math.atan2(pitchSlope, 1);
+      const roofLenZ = D + 1.5;
+      const roofPeakY = H + ridgeRise + trussChordW + 0.06;
+
+      for (const side of [-1, 1]) {
+        const panelGeo = new THREE.BoxGeometry(slopeLen, 0.14, roofLenZ);
+        const uvAttr = panelGeo.attributes.uv;
+        // Box top-face UVs: x spans slopeLen (slope direction), y spans roofLenZ (ridge direction).
+        if (state.roofingStyle === 'shingles') {
+          // Shingle courses run parallel to the ridge: map slope axis -> course axis (V),
+          // ridge axis -> tab axis (U). Scale so one tile = SHINGLE_TILE_W_FT x SHINGLE_TILE_H_FT.
+          for (let i = 0; i < uvAttr.count; i++) {
+            const u = uvAttr.getX(i);
+            const v = uvAttr.getY(i);
+            uvAttr.setXY(i, v * (roofLenZ / SHINGLE_TILE_W_FT), u * (slopeLen / SHINGLE_TILE_H_FT));
+          }
+        } else {
+          // Metal/other: original 4 ft tile convention (repeat 0.25 applied on the texture).
+          for (let i = 0; i < uvAttr.count; i++) {
+            uvAttr.setXY(i, uvAttr.getX(i) * (slopeLen / 4), uvAttr.getY(i) * (roofLenZ / 4));
+          }
+        }
+        const panel = new THREE.Mesh(panelGeo, materials.roofing);
+        const midX = side * (halfSpan / 2);
+        const midY = roofPeakY - (halfSpan / 2) * pitchSlope;
+        panel.position.set(midX, midY, 0);
+        panel.rotation.z = -side * slopeAngle;
+        panel.castShadow = true;
+        panel.receiveShadow = true;
+        groups.roofing.add(panel);
+
+        const fasciaGeo = new THREE.BoxGeometry(0.12, 0.55, roofLenZ);
+        const fascia = new THREE.Mesh(fasciaGeo, materials.trim);
+        fascia.position.set(side * (halfSpan + 0.04), roofPeakY - halfSpan * pitchSlope - 0.22, 0);
+        groups.roofing.add(fascia);
+      }
+
+      const ridgeGeo = new THREE.BoxGeometry(0.65, 0.18, roofLenZ + 0.04);
+      const ridgeCap = new THREE.Mesh(ridgeGeo, materials.roofing);
+      ridgeCap.position.set(0, roofPeakY + 0.08, 0);
+      groups.roofing.add(ridgeCap);
+
+      const roofArea = slopeLen * roofLenZ * 2;
+      bom.roofingSqFt = Math.round(roofArea);
+      bom.osbSheets = Math.ceil((totalWallNetArea + roofArea) * 1.1 / 32);
+      bom.drywallSheets = Math.ceil((totalDrywallArea + W * D) * 1.1 / 32);
+      bom.sidingSqFt = Math.round(totalWallNetArea);
+
+      // -----------------------------------------------------------------------
+      // F. INTERACTIVE DOORS & WINDOWS
+      // -----------------------------------------------------------------------
+      for (const op of state.openings) {
+        buildOpeningAssembly(op);
+      }
+
+      applyLayerVisibility();
+      rebuildHandles();
+      updateBOMUI();
+    }
+
+    // =========================================================================
+    // 7. DIRECT WALL-DRAG HANDLES & CANVA-LIKE SMART SNAPPING
+    // =========================================================================
+    function rebuildHandles() {
+      clearGroup(handlesGroup);
+      const handleY = 0.65;
+      const offset = 1.65;
+
+      for (const wallId of WALL_IDS) {
+        const pos = wallToWorld(wallId, 0, handleY, offset);
+        const pillGeo = new THREE.CapsuleGeometry(0.32, 1.3, 6, 12);
+        const mesh = new THREE.Mesh(pillGeo, materials.handleIdle);
+        mesh.position.copy(pos);
+        mesh.rotation.z = Math.PI / 2;
+        mesh.rotation.y = getWallRotationY(wallId);
+        mesh.userData = { handleWall: wallId };
+        handlesGroup.add(mesh);
+      }
+    }
+
+    function clearSnapGuides() {
+      clearGroup(snapGuidesGroup);
+    }
+
+    function addSnapGuideLine(p1, p2, colorHex = '#ec4899') {
+      const geo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+      const mat = new THREE.LineBasicMaterial({ color: colorHex, depthTest: false });
+      const line = new THREE.Line(geo, mat);
+      line.renderOrder = 999;
+      snapGuidesGroup.add(line);
+    }
+
+    function computeSmartSnap(wallId, rawU, type, excludeId = null) {
+      const spec = CATALOG[type];
+      const wallLen = getWallLength(wallId);
+      const halfWall = wallLen / 2;
+      const maxU = Math.max(0, halfWall - spec.roW / 2 - 0.5);
+      let u = THREE.MathUtils.clamp(rawU, -maxU, maxU);
+
+      const candidates = [
+        { u: 0, label: 'Wall Center', color: '#ec4899' },
+        { u: -wallLen / 4, label: 'Left Quarter', color: '#38bdf8' },
+        { u: wallLen / 4, label: 'Right Quarter', color: '#38bdf8' },
+        { u: -halfWall + spec.roW / 2 + 2.0, label: "2' 0\" From Left", color: '#10b981' },
+        { u: halfWall - spec.roW / 2 - 2.0, label: "2' 0\" From Right", color: '#10b981' }
+      ];
+
+      // Mirror alignment with openings on opposite wall
+      const oppWall = { front: 'back', back: 'front', left: 'right', right: 'left' }[wallId];
+      for (const other of state.openings) {
+        if (other.id === excludeId) continue;
+        if (other.wall === oppWall) {
+          candidates.push({ u: -other.u, label: 'Aligned w/ Opposite Wall', color: '#a855f7' });
+        }
+      }
+
+      let best = null;
+      let bestDist = 0.55; // magnetic snap threshold in feet
+      for (const c of candidates) {
+        if (c.u < -maxU || c.u > maxU) continue;
+        const dist = Math.abs(u - c.u);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = c;
+        }
+      }
+
+      clearSnapGuides();
+      let snapLabel = 'Free (6" grid)';
+      if (best) {
+        u = best.u;
+        snapLabel = `✦ Snapped: ${best.label}`;
+        const pBot = wallToWorld(wallId, u, 0, OSB_THICK + SIDING_THICK + 0.15);
+        const pTop = wallToWorld(wallId, u, state.wallHeight + 0.6, OSB_THICK + SIDING_THICK + 0.15);
+        addSnapGuideLine(pBot, pTop, best.color);
+      } else {
+        u = Math.round(u * 2) / 2; // 6" increments
+        u = THREE.MathUtils.clamp(u, -maxU, maxU);
+      }
+
+      const distLeft = (u - spec.roW / 2) - (-halfWall);
+      const distRight = halfWall - (u + spec.roW / 2);
+      return { u, snapLabel, distLeft, distRight };
+    }
+
+    // =========================================================================
+    // 8. FLOATING HUD & POINTER INTERACTION (DRAG WALLS, OPENINGS, PLACEMENT)
+    // =========================================================================
+    const hudEl = document.getElementById('floating-hud');
+    const hudPrimary = document.getElementById('hud-primary');
+    const hudSecondary = document.getElementById('hud-secondary');
+
+    function showFloatingHUD(screenX, screenY, primary, secondary = '') {
+      hudEl.style.left = `${screenX}px`;
+      hudEl.style.top = `${screenY}px`;
+      hudPrimary.textContent = primary;
+      hudSecondary.textContent = secondary;
+      hudEl.style.opacity = '1';
+    }
+    function hideFloatingHUD() {
+      hudEl.style.opacity = '0';
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const dragPlane = new THREE.Plane();
+    const rayHit = new THREE.Vector3();
+
+    let dragState = null; // { mode: 'handle'|'opening', ... }
+    let pointerDownPos = { x: 0, y: 0 };
+
+    function updatePointer(e) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    function getWallPlane(wallId) {
+      const normal = wallToWorld(wallId, 0, 0, 1).sub(wallToWorld(wallId, 0, 0, 0)).normalize();
+      const pt = wallToWorld(wallId, 0, 0, 0);
+      return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, pt);
+    }
+
+    function updatePlacementGhost(e) {
+      if (!state.placingType) return null;
+      updatePointer(e);
+      raycaster.setFromCamera(pointer, camera);
+
+      let bestWall = null;
+      let bestDist = Infinity;
+      let bestPt = null;
+
+      for (const wallId of WALL_IDS) {
+        const plane = getWallPlane(wallId);
+        const hit = new THREE.Vector3();
+        if (raycaster.ray.intersectPlane(plane, hit)) {
+          const u = worldToWallU(wallId, hit);
+          const halfLen = getWallLength(wallId) / 2;
+          if (Math.abs(u) <= halfLen + 0.5 && hit.y >= -0.5 && hit.y <= state.wallHeight + 0.5) {
+            const d = hit.distanceTo(camera.position);
+            if (d < bestDist) {
+              bestDist = d;
+              bestWall = wallId;
+              bestPt = hit;
+            }
+          }
+        }
+      }
+
+      clearGroup(ghostGroup);
+      if (!bestWall) {
+        hideFloatingHUD();
+        clearSnapGuides();
+        return null;
+      }
+
+      const spec = CATALOG[state.placingType];
+      const rawU = worldToWallU(bestWall, bestPt);
+      const snap = computeSmartSnap(bestWall, rawU, state.placingType);
+      const sill = spec.defaultSill;
+
+      const gMesh = new THREE.Mesh(new THREE.BoxGeometry(spec.roW, spec.roH, 0.8), materials.ghost);
+      const pos = wallToWorld(bestWall, snap.u, sill + spec.roH / 2, 0.1);
+      gMesh.position.copy(pos);
+      gMesh.rotation.y = getWallRotationY(bestWall);
+      ghostGroup.add(gMesh);
+
+      showFloatingHUD(e.clientX, e.clientY, snap.snapLabel, `L: ${fmtFeetInches(snap.distLeft)}  •  R: ${fmtFeetInches(snap.distRight)}`);
+      return { wall: bestWall, u: snap.u, sill };
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      // Browsers suspend audio until a user gesture; resume on first interaction.
+      if (audioListener.context.state === 'suspended') audioListener.context.resume();
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+
+      // 1. Placement Mode Click
+      if (state.placingType) {
+        const placement = updatePlacementGhost(e);
+        if (placement) {
+          const newOp = {
+            id: nextOpeningId++,
+            type: state.placingType,
+            wall: placement.wall,
+            u: placement.u,
+            sill: placement.sill,
+            openAmount: 0,
+            targetOpen: 0
+          };
+          state.openings.push(newOp);
+          state.selectedOpeningId = newOp.id;
+          cancelPlacement();
+          rebuildStructure();
+          updateSelectedBar();
+          showToast(`Added ${CATALOG[newOp.type].label}`);
+        }
+        return;
+      }
+
+      updatePointer(e);
+      raycaster.setFromCamera(pointer, camera);
+
+      // 2. Check Wall Resize Handles
+      if (cameraMode !== 'interior') {
+        const handleHits = raycaster.intersectObjects(handlesGroup.children, false);
+        if (handleHits.length > 0) {
+          const wallId = handleHits[0].object.userData.handleWall;
+          dragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0.65, 0));
+          dragState = { mode: 'handle', wallId };
+          controls.enabled = false;
+          renderer.domElement.style.cursor = 'grabbing';
+          return;
+        }
+      }
+
+      // 3. Check Interactive Openings (Click to Open/Close, Drag to Move)
+      const openingHits = raycaster.intersectObjects(groups.openings.children, true);
+      if (openingHits.length > 0) {
+        const openingId = openingHits[0].object.userData.openingId;
+        const op = state.openings.find(o => o.id === openingId);
+        if (op) {
+          const isSelected = state.selectedOpeningId === openingId;
+          dragState = {
+            mode: 'opening',
+            op,
+            plane: getWallPlane(op.wall),
+            moved: false,
+            // Only an already-selected opening can be dragged; otherwise the
+            // pointerdown is treated as a click (select/toggle) and orbit stays live.
+            canDrag: isSelected
+          };
+          if (isSelected) controls.enabled = false;
+          return;
+        }
+      }
+
+      // Clicked empty space -> deselect opening
+      if (state.selectedOpeningId !== null) {
+        state.selectedOpeningId = null;
+        rebuildStructure();
+        updateSelectedBar();
+      }
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (state.placingType) {
+        updatePlacementGhost(e);
+        return;
+      }
+
+      if (dragState) {
+        updatePointer(e);
+        raycaster.setFromCamera(pointer, camera);
+
+        if (dragState.mode === 'handle') {
+          if (raycaster.ray.intersectPlane(dragPlane, rayHit)) {
+            const wId = dragState.wallId;
+            if (wId === 'right' || wId === 'left') {
+              const targetW = THREE.MathUtils.clamp(Math.round(Math.abs(rayHit.x) * 2 * 2) / 2, 12, 40);
+              if (targetW !== state.width) {
+                state.width = targetW;
+                syncDimensionInputs();
+                rebuildStructure();
+              }
+            } else {
+              const targetD = THREE.MathUtils.clamp(Math.round(Math.abs(rayHit.z) * 2 * 2) / 2, 12, 40);
+              if (targetD !== state.depth) {
+                state.depth = targetD;
+                syncDimensionInputs();
+                rebuildStructure();
+              }
+            }
+            showFloatingHUD(e.clientX, e.clientY, `${fmtFeetInches(state.width)} × ${fmtFeetInches(state.depth)}`, `${Math.round(state.width * state.depth)} sq ft footprint`);
+          }
+          return;
+        }
+
+        if (dragState.mode === 'opening') {
+          if (!dragState.canDrag) return; // not selected yet -> let orbit controls handle it
+          const distPx = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+          if (distPx > 6) dragState.moved = true;
+          if (dragState.moved && raycaster.ray.intersectPlane(dragState.plane, rayHit)) {
+            const rawU = worldToWallU(dragState.op.wall, rayHit);
+            const snap = computeSmartSnap(dragState.op.wall, rawU, dragState.op.type, dragState.op.id);
+            if (Math.abs(snap.u - dragState.op.u) > 0.001) {
+              dragState.op.u = snap.u;
+              state.selectedOpeningId = dragState.op.id;
+              rebuildStructure();
+              updateSelectedBar();
+            }
+            showFloatingHUD(e.clientX, e.clientY, snap.snapLabel, `L: ${fmtFeetInches(snap.distLeft)}  •  R: ${fmtFeetInches(snap.distRight)}`);
+          }
+          return;
+        }
+      }
+
+      // Hover cursor feedback
+      updatePointer(e);
+      raycaster.setFromCamera(pointer, camera);
+      const hHits = cameraMode !== 'interior' ? raycaster.intersectObjects(handlesGroup.children, false) : [];
+      handlesGroup.children.forEach(m => { m.material = materials.handleIdle; });
+      if (hHits.length > 0) {
+        hHits[0].object.material = materials.handleHover;
+        renderer.domElement.style.cursor = 'grab';
+        return;
+      }
+      const oHits = raycaster.intersectObjects(groups.openings.children, true);
+      if (oHits.length > 0) {
+        const hoveredId = oHits[0].object.userData.openingId;
+        // Selected openings can be dragged; unselected ones are click-to-select.
+        renderer.domElement.style.cursor = (state.selectedOpeningId === hoveredId) ? 'move' : 'pointer';
+      } else {
+        renderer.domElement.style.cursor = 'default';
+      }
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (!dragState) return;
+      if (dragState.mode === 'opening') {
+        // Treat as a click only if the pointer didn't move (works for both
+        // draggable and non-draggable cases, so orbiting over an opening
+        // doesn't accidentally toggle it).
+        const distPx = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+        const wasClick = !dragState.moved && distPx <= 6;
+        if (wasClick) {
+          const op = dragState.op;
+          op.targetOpen = op.targetOpen > 0.5 ? 0 : 1;
+          playDoorSound(op);
+          state.selectedOpeningId = op.id;
+          rebuildStructure();
+          updateSelectedBar();
+        }
+      }
+      dragState = null;
+      controls.enabled = true;
+      renderer.domElement.style.cursor = 'default';
+      hideFloatingHUD();
+      clearSnapGuides();
+    });
+
+    // =========================================================================
+    // 9. UI CONTROLS, LAYERS, SWATCHES & BOM
+    // =========================================================================
+    function applyLayerVisibility() {
+      for (const def of LAYER_DEFS) {
+        const visible = state.xray
+          ? (def.key === 'foundation' || def.key === 'framing' || def.key === 'trusses')
+          : state.layers[def.key];
+        groups[def.key].visible = visible;
+      }
+      renderLayerToggles();
+    }
+
+    function renderLayerToggles() {
+      const wrap = document.getElementById('layer-toggles');
+      wrap.innerHTML = '';
+      for (const def of LAYER_DEFS) {
+        const isVis = state.xray
+          ? (def.key === 'foundation' || def.key === 'framing' || def.key === 'trusses')
+          : state.layers[def.key];
+        const btn = document.createElement('button');
+        btn.className = `toggle-btn w-full px-2.5 py-1.5 rounded-xl border text-xs font-medium flex items-center justify-between ${
+          isVis ? 'active' : 'bg-white/50 text-slate-400 border-slate-200/70'
+        }`;
+        btn.innerHTML = `<span>${def.label}</span><span class="text-[10px]">${isVis ? '👁' : '✕'}</span>`;
+        btn.onclick = () => {
+          state.xray = false;
+          updateXrayButton();
+          state.layers[def.key] = !state.layers[def.key];
+          applyLayerVisibility();
+        };
+        wrap.appendChild(btn);
+      }
+    }
+
+    function updateXrayButton() {
+      const btn = document.getElementById('xray-btn');
+      if (state.xray) {
+        btn.className = 'px-2.5 py-1.5 rounded-xl bg-amber-500 text-white border border-amber-600 text-[11px] font-semibold transition shadow-sm';
+        btn.textContent = 'X-Ray ON';
+      } else {
+        btn.className = 'px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-semibold transition';
+        btn.textContent = 'X-Ray';
+      }
+    }
+
+    document.getElementById('xray-btn').onclick = () => {
+      state.xray = !state.xray;
+      updateXrayButton();
+      applyLayerVisibility();
+    };
+
+    document.getElementById('show-all-layers').onclick = () => {
+      state.xray = false;
+      updateXrayButton();
+      Object.keys(state.layers).forEach(k => { state.layers[k] = true; });
+      applyLayerVisibility();
+    };
+
+    function syncDimensionInputs() {
+      const wFt = Math.floor(state.width);
+      const wIn = Math.round((state.width - wFt) * 12);
+      const dFt = Math.floor(state.depth);
+      const dIn = Math.round((state.depth - dFt) * 12);
+      document.getElementById('input-width-ft').value = wFt;
+      document.getElementById('input-width-in').value = wIn;
+      document.getElementById('input-depth-ft').value = dFt;
+      document.getElementById('input-depth-in').value = dIn;
+      document.getElementById('val-height').textContent = fmtFeetInches(state.wallHeight);
+      document.getElementById('val-pitch').textContent = `${state.pitch} / 12`;
+    }
+
+    function readDimensionInputs() {
+      const wFt = Number(document.getElementById('input-width-ft').value) || 24;
+      const wIn = Number(document.getElementById('input-width-in').value) || 0;
+      const dFt = Number(document.getElementById('input-depth-ft').value) || 24;
+      const dIn = Number(document.getElementById('input-depth-in').value) || 0;
+      state.width = THREE.MathUtils.clamp(wFt + wIn / 12, 12, 40);
+      state.depth = THREE.MathUtils.clamp(dFt + dIn / 12, 12, 40);
+      syncDimensionInputs();
+      rebuildStructure();
+    }
+
+    ['input-width-ft', 'input-width-in', 'input-depth-ft', 'input-depth-in'].forEach(id => {
+      document.getElementById(id).addEventListener('change', readDimensionInputs);
+    });
+
+    document.getElementById('range-height').addEventListener('input', (e) => {
+      state.wallHeight = parseFloat(e.target.value);
+      syncDimensionInputs();
+      rebuildStructure();
+    });
+
+    document.getElementById('range-pitch').addEventListener('input', (e) => {
+      state.pitch = parseInt(e.target.value, 10);
+      syncDimensionInputs();
+      rebuildStructure();
+    });
+
+    function updateStudButtons() {
+      const b4 = document.getElementById('stud-2x4');
+      const b6 = document.getElementById('stud-2x6');
+      const activeCls = 'py-1.5 rounded-xl border text-xs font-semibold transition bg-blue-600 text-white border-blue-600 shadow-sm';
+      const idleCls = 'py-1.5 rounded-xl border text-xs font-semibold transition bg-white text-slate-600 border-slate-200 hover:bg-slate-50';
+      b4.className = state.studSize === '2x4' ? activeCls : idleCls;
+      b6.className = state.studSize === '2x6' ? activeCls : idleCls;
+    }
+
+    document.getElementById('stud-2x4').onclick = () => { state.studSize = '2x4'; updateStudButtons(); rebuildStructure(); };
+    document.getElementById('stud-2x6').onclick = () => { state.studSize = '2x6'; updateStudButtons(); rebuildStructure(); };
+
+    function renderSwatches(containerId, colors, activeColor, onSelect) {
+      const el = document.getElementById(containerId);
+      el.innerHTML = '';
+      for (const c of colors) {
+        const btn = document.createElement('button');
+        btn.className = `swatch ${c === activeColor ? 'active' : ''}`;
+        btn.style.backgroundColor = c;
+        btn.onclick = () => {
+          onSelect(c);
+          refreshProceduralMaterials();
+          renderSwatches(containerId, colors, c, onSelect);
+        };
+        el.appendChild(btn);
+      }
+    }
+
+    document.getElementById('select-siding').onchange = (e) => { state.sidingStyle = e.target.value; refreshProceduralMaterials(); };
+    document.getElementById('select-roofing').onchange = (e) => { state.roofingStyle = e.target.value; refreshProceduralMaterials(); };
+    renderSwatches('siding-swatches', SIDING_COLORS, state.sidingColor, c => { state.sidingColor = c; });
+    renderSwatches('roofing-swatches', ROOF_COLORS, state.roofingColor, c => { state.roofingColor = c; });
+    renderSwatches('trim-swatches', TRIM_COLORS, state.trimColor, c => { state.trimColor = c; });
+
+    function updateBOMUI() {
+      document.getElementById('bom-stud-size').textContent = state.studSize.replace('x', '×');
+      document.getElementById('bom-studs').textContent = bom.studs;
+      document.getElementById('bom-plates').textContent = `${bom.plateLF} LF`;
+      document.getElementById('bom-trusses').textContent = bom.trusses;
+      document.getElementById('bom-osb').textContent = bom.osbSheets;
+      document.getElementById('bom-drywall').textContent = bom.drywallSheets;
+      document.getElementById('bom-siding').textContent = `${bom.sidingSqFt} sf`;
+      document.getElementById('bom-roofing').textContent = `${bom.roofingSqFt} sf`;
+      document.getElementById('bom-concrete').textContent = `${bom.concreteYd.toFixed(1)} yd³`;
+      refreshPricing();
+    }
+
+    // =========================================================================
+    // 9b. MATERIAL PRICING (EstimationPro.ai Cost API + cached lookups)
+    // =========================================================================
+    const PRICE_API_BASE = 'https://estimationpro.ai/api/v1';
+    const PRICE_CACHE_TTL = 24 * 60 * 60 * 1000; // 24h
+    const PRICE_CACHE_KEY = 'framecraft-price-cache-v1';
+
+    // Maps each takeoff line to a priced item from the EstimationPro.ai API.
+    // `qty(bom)` returns the quantity in the item's native unit.
+    // Lines the API can't price (e.g. bare OSB sheets) use `fixedPrice` instead:
+    // a realistic per-unit material cost, since the API only offers installed rates.
+    const PRICE_MAP = {
+      studs:    { trade: 'framing',  itemId: 'wall-framing',        qty: b => b.studs * 8 / 12 },
+      plates:   { trade: 'framing',  itemId: 'wall-framing',        qty: b => b.plateLF / 12 },
+      trusses:  { trade: 'framing',  itemId: 'roof-framing-trusses', qty: b => b.trusses * 2 },
+      // 7/16" 4x8 OSB sheathing, material only (~$22/sheet typical). The API has no
+      // bare per-sheet OSB item; its framing items are installed per-sq-ft rates.
+      osb:      { fixedPrice: 22, qty: b => b.osbSheets },
+      drywall:  { trade: 'drywall',  itemId: 'drywall-sheet-4x8',   qty: b => b.drywallSheets },
+      siding:   { trade: 'siding',   itemId: 'vinyl-siding-installed', qty: b => b.sidingSqFt },
+      roofing:  { trade: 'roofing',  itemId: 'architectural-installed', qty: b => b.roofingSqFt },
+      concrete: { trade: 'concrete', itemId: 'ready-mix-standard',  qty: b => b.concreteYd }
+    };
+
+    const priceCache = loadPriceCache();
+    const priceInFlight = new Map();
+    let currentZip = '90210';
+    let pricingSeq = 0;
+
+    function loadPriceCache() {
+      try {
+        const raw = localStorage.getItem(PRICE_CACHE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function savePriceCache() {
+      try { localStorage.setItem(PRICE_CACHE_KEY, JSON.stringify(priceCache)); } catch (e) { /* storage full/unavailable */ }
+    }
+
+    function cacheKey(trade, zip) { return `${trade}@${zip}`; }
+
+    // Returns a cached { items, fetchedAt } for a trade+zip, or null if stale/missing.
+    function getCachedTrade(trade, zip) {
+      const entry = priceCache[cacheKey(trade, zip)];
+      if (!entry || !entry.items) return null;
+      if (Date.now() - entry.fetchedAt > PRICE_CACHE_TTL) return null;
+      return entry;
+    }
+
+    // Fetches a trade's cost items once per trade+zip, de-duped across concurrent calls.
+    async function fetchTrade(trade, zip) {
+      const key = cacheKey(trade, zip);
+      const cached = getCachedTrade(trade, zip);
+      if (cached) return cached;
+      if (priceInFlight.has(key)) return priceInFlight.get(key);
+
+      const promise = (async () => {
+        const res = await fetch(`${PRICE_API_BASE}/costs?trade=${encodeURIComponent(trade)}&zip=${encodeURIComponent(zip)}`);
+        if (!res.ok) throw new Error(`Price API ${res.status}`);
+        const json = await res.json();
+        const items = (json && json.data && json.data.items) || [];
+        const entry = { items, fetchedAt: Date.now() };
+        priceCache[key] = entry;
+        savePriceCache();
+        return entry;
+      })();
+
+      priceInFlight.set(key, promise);
+      try {
+        return await promise;
+      } finally {
+        priceInFlight.delete(key);
+      }
+    }
+
+    function findItem(items, itemId) {
+      return items.find(it => it.id === itemId) || null;
+    }
+
+    function fmtMoney(n) {
+      return '$' + Math.round(n).toLocaleString('en-US');
+    }
+
+    function setPriceCell(lineKey, text, cls) {
+      const el = document.getElementById(`bom-${lineKey}-price`);
+      if (!el) return;
+      el.textContent = text;
+      el.className = `font-mono text-[10px] w-14 text-right ${cls}`;
+    }
+
+    // Recomputes line-item and grand-total prices from the (cached) price data.
+    // Never triggers a network call; call refreshPricing() to fetch missing data.
+    function renderPricing() {
+      const apiTrades = [...new Set(Object.values(PRICE_MAP).filter(m => m.trade).map(m => m.trade))];
+      const missing = apiTrades.filter(t => !getCachedTrade(t, currentZip));
+
+      let grand = 0;
+      let pricedLines = 0;
+      for (const [lineKey, map] of Object.entries(PRICE_MAP)) {
+        const qty = map.qty(bom);
+        let unitPrice = null;
+        if (map.fixedPrice != null) {
+          unitPrice = map.fixedPrice;
+        } else {
+          const entry = getCachedTrade(map.trade, currentZip);
+          const item = entry ? findItem(entry.items, map.itemId) : null;
+          if (item) unitPrice = item.typical;
+        }
+        if (unitPrice == null) {
+          setPriceCell(lineKey, '—', 'text-slate-300');
+          continue;
+        }
+        const cost = qty * unitPrice;
+        grand += cost;
+        pricedLines++;
+        setPriceCell(lineKey, fmtMoney(cost), 'text-emerald-700');
+      }
+
+      const totalEl = document.getElementById('bom-grand-total');
+      const statusEl = document.getElementById('bom-price-status');
+      if (pricedLines === 0) {
+        totalEl.textContent = '—';
+        statusEl.textContent = missing.length ? 'fetching…' : 'no data';
+        statusEl.className = 'text-[9px] font-semibold text-slate-400';
+      } else {
+        totalEl.textContent = fmtMoney(grand);
+        if (missing.length) {
+          statusEl.textContent = 'partial';
+          statusEl.className = 'text-[9px] font-semibold text-amber-600';
+        } else {
+          statusEl.textContent = `ZIP ${currentZip}`;
+          statusEl.className = 'text-[9px] font-semibold text-emerald-600';
+        }
+      }
+    }
+
+    // Fetches any missing trade data for the current ZIP, then re-renders.
+    async function refreshPricing() {
+      const seq = ++pricingSeq;
+      const trades = [...new Set(Object.values(PRICE_MAP).filter(m => m.trade).map(m => m.trade))];
+      const missing = trades.filter(t => !getCachedTrade(t, currentZip));
+      if (missing.length === 0) { renderPricing(); return; }
+
+      const statusEl = document.getElementById('bom-price-status');
+      statusEl.textContent = 'fetching…';
+      statusEl.className = 'text-[9px] font-semibold text-slate-400';
+
+      const results = await Promise.allSettled(missing.map(t => fetchTrade(t, currentZip)));
+      if (seq !== pricingSeq) return; // a newer refresh superseded this one
+
+      const failed = results.filter(r => r.status === 'rejected');
+      if (failed.length) {
+        console.warn('Price fetch failed for some trades:', failed.map(f => f.reason && f.reason.message));
+      }
+      renderPricing();
+      if (failed.length) {
+        const s = document.getElementById('bom-price-status');
+        s.textContent = 'offline';
+        s.className = 'text-[9px] font-semibold text-rose-500';
+      }
+    }
+
+    // ZIP input: validate, persist, and re-price (cached per ZIP so revisiting is free).
+    const zipInput = document.getElementById('input-zip');
+    zipInput.addEventListener('input', () => {
+      zipInput.value = zipInput.value.replace(/\D/g, '').slice(0, 5);
+    });
+    zipInput.addEventListener('change', () => {
+      const zip = zipInput.value.trim();
+      if (!/^\d{5}$/.test(zip)) {
+        zipInput.value = currentZip;
+        showToast('Enter a valid 5-digit ZIP');
+        return;
+      }
+      if (zip === currentZip) return;
+      currentZip = zip;
+      renderPricing();
+      refreshPricing();
+    });
+
+    // Placement Mode & Selected Opening Bar
+    function startPlacement(type) {
+      state.placingType = type;
+      state.selectedOpeningId = null;
+      updateSelectedBar();
+      document.getElementById('placement-label').textContent = `Click any wall to place ${CATALOG[type].label}`;
+      document.getElementById('placement-banner').classList.remove('hidden');
+    }
+
+    function cancelPlacement() {
+      state.placingType = null;
+      clearGroup(ghostGroup);
+      clearSnapGuides();
+      hideFloatingHUD();
+      document.getElementById('placement-banner').classList.add('hidden');
+    }
+
+    document.querySelectorAll('.place-btn').forEach(btn => {
+      btn.onclick = () => startPlacement(btn.dataset.place);
+    });
+    document.getElementById('cancel-placement-btn').onclick = cancelPlacement;
+
+    function updateSelectedBar() {
+      const bar = document.getElementById('selected-bar');
+      const sillWrap = document.getElementById('selected-sill-wrap');
+      const op = state.openings.find(o => o.id === state.selectedOpeningId);
+      if (!op) {
+        bar.classList.add('hidden');
+        return;
+      }
+      const spec = CATALOG[op.type];
+      document.getElementById('selected-name').textContent = spec.label;
+      if (spec.category === 'window') {
+        sillWrap.classList.remove('hidden');
+        sillWrap.classList.add('flex');
+        document.getElementById('selected-sill-input').value = Math.round(op.sill * 12);
+      } else {
+        sillWrap.classList.add('hidden');
+        sillWrap.classList.remove('flex');
+      }
+      bar.classList.remove('hidden');
+    }
+
+    document.getElementById('selected-sill-input').addEventListener('change', (e) => {
+      const op = state.openings.find(o => o.id === state.selectedOpeningId);
+      if (!op) return;
+      op.sill = THREE.MathUtils.clamp((Number(e.target.value) || 32) * IN, 1, state.wallHeight - CATALOG[op.type].roH - 0.75);
+      rebuildStructure();
+      updateSelectedBar();
+    });
+
+    document.getElementById('selected-toggle-btn').onclick = () => {
+      const op = state.openings.find(o => o.id === state.selectedOpeningId);
+      if (op) {
+        op.targetOpen = op.targetOpen > 0.5 ? 0 : 1;
+        playDoorSound(op);
+      }
+    };
+
+    document.getElementById('selected-delete-btn').onclick = () => {
+      state.openings = state.openings.filter(o => o.id !== state.selectedOpeningId);
+      state.selectedOpeningId = null;
+      rebuildStructure();
+      updateSelectedBar();
+      showToast('Opening removed');
+    };
+
+    // =========================================================================
+    // 10. TOAST, SAVE/LOAD JSON (WITH DRAG-DROP), 2D BLUEPRINTS & WALK-IN CAMERA
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('opacity-0'), 2600);
+    }
+
+    // --- FEATURE 1: SAVE / LOAD JSON PROJECT STATE ---
+    function loadProjectData(data) {
+      if (!data || !data.dimensions || !Array.isArray(data.openings)) {
+        throw new Error('Missing required project fields.');
+      }
+      state.width = THREE.MathUtils.clamp(Number(data.dimensions.width) || 24, 12, 40);
+      state.depth = THREE.MathUtils.clamp(Number(data.dimensions.depth) || 24, 12, 40);
+      state.wallHeight = THREE.MathUtils.clamp(Number(data.dimensions.wallHeight) || 9, 8, 12);
+      state.studSize = (data.framingSize === '2x6') ? '2x6' : '2x4';
+      state.pitch = THREE.MathUtils.clamp(parseInt(data.roofPitch, 10) || 6, 4, 12);
+
+      if (data.materials) {
+        state.sidingStyle = data.materials.sidingStyle || state.sidingStyle;
+        state.sidingColor = data.materials.sidingColor || state.sidingColor;
+        state.roofingStyle = data.materials.roofingStyle || state.roofingStyle;
+        state.roofingColor = data.materials.roofingColor || state.roofingColor;
+        state.trimColor = data.materials.trimColor || state.trimColor;
+      }
+      if (data.layerVisibility) {
+        for (const key of Object.keys(state.layers)) {
+          if (typeof data.layerVisibility[key] === 'boolean') {
+            state.layers[key] = data.layerVisibility[key];
+          }
+        }
+      }
+
+      state.openings = data.openings
+        .filter(o => CATALOG[o.type] && WALL_IDS.includes(o.wall))
+        .map(o => ({
+          id: nextOpeningId++,
+          type: o.type,
+          wall: o.wall,
+          u: Number(o.u) || 0,
+          sill: Number(o.sill) || 0,
+          openAmount: 0,
+          targetOpen: 0
+        }));
+      state.selectedOpeningId = null;
+
+      document.getElementById('range-height').value = state.wallHeight;
+      document.getElementById('range-pitch').value = state.pitch;
+      document.getElementById('select-siding').value = state.sidingStyle;
+      document.getElementById('select-roofing').value = state.roofingStyle;
+      renderSwatches('siding-swatches', SIDING_COLORS, state.sidingColor, c => { state.sidingColor = c; });
+      renderSwatches('roofing-swatches', ROOF_COLORS, state.roofingColor, c => { state.roofingColor = c; });
+      renderSwatches('trim-swatches', TRIM_COLORS, state.trimColor, c => { state.trimColor = c; });
+      syncDimensionInputs();
+      updateStudButtons();
+      refreshProceduralMaterials();
+      rebuildStructure();
+      updateSelectedBar();
+      showToast(`Loaded ${fmtFeetInches(state.width)} × ${fmtFeetInches(state.depth)} Garage`);
+    }
+
+    document.getElementById('btn-save-json').onclick = () => {
+      const payload = {
+        app: 'FrameCraft 3D',
+        version: '1.1',
+        exportedAt: new Date().toISOString(),
+        dimensions: { width: state.width, depth: state.depth, wallHeight: state.wallHeight },
+        framingSize: state.studSize,
+        roofPitch: state.pitch,
+        materials: {
+          sidingStyle: state.sidingStyle,
+          sidingColor: state.sidingColor,
+          roofingStyle: state.roofingStyle,
+          roofingColor: state.roofingColor,
+          trimColor: state.trimColor
+        },
+        layerVisibility: { ...state.layers },
+        openings: state.openings.map(o => ({
+          type: o.type,
+          wall: o.wall,
+          u: Number(o.u.toFixed(4)),
+          sill: Number(o.sill.toFixed(4))
+        }))
+      };
+
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `framecraft-garage-${Math.round(state.width)}x${Math.round(state.depth)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Saved ${a.download}`);
+    };
+
+    const loadInput = document.getElementById('input-load-json');
+    document.getElementById('btn-load-json').onclick = () => {
+      loadInput.value = '';
+      loadInput.click();
+    };
+
+    function readJsonFile(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          loadProjectData(JSON.parse(reader.result));
+        } catch (err) {
+          showToast('Invalid JSON project file');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    loadInput.onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (file) readJsonFile(file);
+    };
+
+    // Drag & drop JSON file directly onto viewport
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer?.files?.[0];
+      if (file && file.name.endsWith('.json')) readJsonFile(file);
+    });
+
+    document.getElementById('btn-reset-project').onclick = () => {
+      loadProjectData({
+        dimensions: { width: 24, depth: 24, wallHeight: 9 },
+        framingSize: '2x4',
+        roofPitch: 6,
+        materials: {
+          sidingStyle: 'lap', sidingColor: SIDING_COLORS[0],
+          roofingStyle: 'shingles', roofingColor: ROOF_COLORS[0],
+          trimColor: TRIM_COLORS[0]
+        },
+        layerVisibility: {
+          foundation: true, framing: true, trusses: true, sheathing: true,
+          siding: true, roofing: true, drywall: true, openings: true
+        },
+        openings: getDefaultOpenings()
+      });
+      showToast('Project reset to defaults');
+    };
+
+    // --- FEATURE 2: 2D FLOOR PLAN & ELEVATION BLUEPRINT EXPORT (SVG & PNG) ---
+    let bpDarkTheme = false;
+    let currentBlueprintSVG = '';
+
+    function generateBlueprintSVG() {
+      const W = state.width;
+      const D = state.depth;
+      const H = state.wallHeight;
+      const pitchSlope = state.pitch / 12;
+      const ridgeRise = (W / 2) * pitchSlope;
+      const wallThickFt = LUMBER[state.studSize].depth + OSB_THICK + DRYWALL_THICK;
+
+      const bg = bpDarkTheme ? '#0f2547' : '#ffffff';
+      const ink = bpDarkTheme ? '#f1f5f9' : '#0f172a';
+      const muted = bpDarkTheme ? '#94a3b8' : '#64748b';
+      const dimCol = bpDarkTheme ? '#38bdf8' : '#2563eb';
+      const wallFill = bpDarkTheme ? '#1e3a5f' : '#e2e8f0';
+      const gridCol = bpDarkTheme ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)';
+
+      const parts = [];
+      parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 820" width="1200" height="820" style="font-family: Inter, system-ui, sans-serif; background:${bg};">`);
+      parts.push(`<defs><pattern id="bpGrid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 L 0 0 0 24" fill="none" stroke="${gridCol}" stroke-width="1"/></pattern></defs>`);
+      parts.push(`<rect width="1200" height="820" fill="${bg}"/>`);
+      parts.push(`<rect width="1200" height="820" fill="url(#bpGrid)"/>`);
+      parts.push(`<rect x="18" y="18" width="1164" height="784" fill="none" stroke="${ink}" stroke-width="2"/>`);
+      parts.push(`<rect x="24" y="24" width="1152" height="772" fill="none" stroke="${ink}" stroke-width="0.75"/>`);
+
+      // 1. FLOOR PLAN
+      const fpScale = Math.min(390 / W, 390 / D);
+      const fpCx = 325;
+      const fpCy = 340;
+      const fpW = W * fpScale;
+      const fpD = D * fpScale;
+      const fpX = fpCx - fpW / 2;
+      const fpY = fpCy - fpD / 2;
+      const wt = Math.max(5, wallThickFt * fpScale);
+
+      parts.push(`<text x="48" y="54" fill="${ink}" font-size="14" font-weight="700" letter-spacing="1">FLOOR PLAN (TOP VIEW)</text>`);
+      parts.push(`<text x="48" y="70" fill="${muted}" font-size="10">Scale: ${fpScale.toFixed(1)} px/ft • ${state.studSize.toUpperCase()} Walls @ 16" O.C.</text>`);
+
+      parts.push(`<rect x="${fpX}" y="${fpY}" width="${fpW}" height="${fpD}" fill="${wallFill}" stroke="${ink}" stroke-width="2"/>`);
+      parts.push(`<rect x="${fpX + wt}" y="${fpY + wt}" width="${fpW - wt * 2}" height="${fpD - wt * 2}" fill="${bg}" stroke="${ink}" stroke-width="1.2"/>`);
+
+      for (const op of state.openings) {
+        const spec = CATALOG[op.type];
+        const ow = spec.w * fpScale;
+        let ox = 0, oy = 0, rw = 0, rh = 0;
+
+        if (op.wall === 'front') {
+          ox = fpCx + op.u * fpScale - ow / 2;
+          oy = fpY + fpD - wt;
+          rw = ow; rh = wt;
+        } else if (op.wall === 'back') {
+          ox = fpCx - op.u * fpScale - ow / 2;
+          oy = fpY;
+          rw = ow; rh = wt;
+        } else if (op.wall === 'right') {
+          ox = fpX + fpW - wt;
+          oy = fpCy - op.u * fpScale - ow / 2;
+          rw = wt; rh = ow;
+        } else {
+          ox = fpX;
+          oy = fpCy + op.u * fpScale - ow / 2;
+          rw = wt; rh = ow;
+        }
+
+        parts.push(`<rect x="${ox - 0.5}" y="${oy - 0.5}" width="${rw + 1}" height="${rh + 1}" fill="${bg}"/>`);
+
+        if (spec.category === 'garage') {
+          parts.push(`<rect x="${ox}" y="${oy}" width="${rw}" height="${rh}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-dasharray="4 3"/>`);
+        } else if (spec.category === 'window') {
+          parts.push(`<rect x="${ox}" y="${oy}" width="${rw}" height="${rh}" fill="none" stroke="${dimCol}" stroke-width="1.4"/>`);
+          if (op.wall === 'front' || op.wall === 'back') {
+            parts.push(`<line x1="${ox}" y1="${oy + rh / 2}" x2="${ox + rw}" y2="${oy + rh / 2}" stroke="${dimCol}" stroke-width="1.4"/>`);
+          } else {
+            parts.push(`<line x1="${ox + rw / 2}" y1="${oy}" x2="${ox + rw / 2}" y2="${oy + rh}" stroke="${dimCol}" stroke-width="1.4"/>`);
+          }
+        } else if (spec.category === 'entry') {
+          if (op.wall === 'front') {
+            parts.push(`<line x1="${ox}" y1="${oy}" x2="${ox}" y2="${oy - ow}" stroke="${ink}" stroke-width="1.5"/>`);
+            parts.push(`<path d="M ${ox} ${oy - ow} A ${ow} ${ow} 0 0 1 ${ox + ow} ${oy}" fill="none" stroke="${dimCol}" stroke-width="1" stroke-dasharray="3 2"/>`);
+          } else if (op.wall === 'back') {
+            parts.push(`<line x1="${ox}" y1="${oy + rh}" x2="${ox}" y2="${oy + rh + ow}" stroke="${ink}" stroke-width="1.5"/>`);
+            parts.push(`<path d="M ${ox} ${oy + rh + ow} A ${ow} ${ow} 0 0 0 ${ox + ow} ${oy + rh}" fill="none" stroke="${dimCol}" stroke-width="1" stroke-dasharray="3 2"/>`);
+          } else if (op.wall === 'right') {
+            parts.push(`<line x1="${ox}" y1="${oy}" x2="${ox - ow}" y2="${oy}" stroke="${ink}" stroke-width="1.5"/>`);
+            parts.push(`<path d="M ${ox - ow} ${oy} A ${ow} ${ow} 0 0 0 ${ox} ${oy + ow}" fill="none" stroke="${dimCol}" stroke-width="1" stroke-dasharray="3 2"/>`);
+          } else {
+            parts.push(`<line x1="${ox + rw}" y1="${oy}" x2="${ox + rw + ow}" y2="${oy}" stroke="${ink}" stroke-width="1.5"/>`);
+            parts.push(`<path d="M ${ox + rw + ow} ${oy} A ${ow} ${ow} 0 0 1 ${ox + rw} ${oy + ow}" fill="none" stroke="${dimCol}" stroke-width="1" stroke-dasharray="3 2"/>`);
+          }
+        }
+      }
+
+      const drawDimLine = (x1, y1, x2, y2, label, vertical = false) => {
+        parts.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${dimCol}" stroke-width="1.2"/>`);
+        if (vertical) {
+          parts.push(`<line x1="${x1 - 5}" y1="${y1}" x2="${x1 + 5}" y2="${y1}" stroke="${dimCol}" stroke-width="1.2"/>`);
+          parts.push(`<line x1="${x2 - 5}" y1="${y2}" x2="${x2 + 5}" y2="${y2}" stroke="${dimCol}" stroke-width="1.2"/>`);
+          const mx = x1 - 10, my = (y1 + y2) / 2;
+          parts.push(`<text x="${mx}" y="${my}" fill="${dimCol}" font-size="11" font-weight="600" text-anchor="middle" transform="rotate(-90 ${mx} ${my})">${label}</text>`);
+        } else {
+          parts.push(`<line x1="${x1}" y1="${y1 - 5}" x2="${x1}" y2="${y1 + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
+          parts.push(`<line x1="${x2}" y1="${y2 - 5}" x2="${x2}" y2="${y2 + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
+          parts.push(`<text x="${(x1 + x2) / 2}" y="${y1 - 7}" fill="${dimCol}" font-size="11" font-weight="600" text-anchor="middle">${label}</text>`);
+        }
+      };
+      drawDimLine(fpX, fpY - 26, fpX + fpW, fpY - 26, fmtFeetInches(W), false);
+      drawDimLine(fpX - 28, fpY, fpX - 28, fpY + fpD, fmtFeetInches(D), true);
+
+      parts.push(`<text x="${fpCx}" y="${fpY + fpD + 22}" fill="${muted}" font-size="10" font-weight="600" text-anchor="middle">FRONT WALL</text>`);
+      parts.push(`<text x="${fpCx}" y="${fpY - 8}" fill="${muted}" font-size="9" text-anchor="middle">BACK</text>`);
+
+      // 2. FRONT ELEVATION
+      const elScale = Math.min(390 / Math.max(W + 3, D + 3), 165 / (H + ridgeRise + 2));
+      const feCx = 895;
+      const feBaseY = 270;
+      const feW = W * elScale;
+      const feH = H * elScale;
+      const feRise = ridgeRise * elScale;
+      const feOver = EAVE_OVERHANG * elScale;
+      const eaveDropPx = EAVE_OVERHANG * pitchSlope * elScale;
+
+      parts.push(`<text x="645" y="54" fill="${ink}" font-size="14" font-weight="700" letter-spacing="1">FRONT ELEVATION</text>`);
+      parts.push(`<line x1="650" y1="${feBaseY}" x2="1140" y2="${feBaseY}" stroke="${ink}" stroke-width="1.8"/>`);
+      parts.push(`<polygon points="${feCx - feW / 2},${feBaseY} ${feCx + feW / 2},${feBaseY} ${feCx + feW / 2},${feBaseY - feH} ${feCx},${feBaseY - feH - feRise} ${feCx - feW / 2},${feBaseY - feH}" fill="${wallFill}" stroke="${ink}" stroke-width="1.8"/>`);
+      parts.push(`<polyline points="${feCx - feW / 2 - feOver},${feBaseY - feH + eaveDropPx} ${feCx},${feBaseY - feH - feRise - 4} ${feCx + feW / 2 + feOver},${feBaseY - feH + eaveDropPx}" fill="none" stroke="${ink}" stroke-width="2.5"/>`);
+
+      const px = feCx + feW * 0.22;
+      const py = feBaseY - feH - feRise * 0.55;
+      parts.push(`<polygon points="${px},${py} ${px + 34},${py} ${px + 34},${py + 34 * pitchSlope}" fill="none" stroke="${dimCol}" stroke-width="1.2"/>`);
+      parts.push(`<text x="${px + 17}" y="${py - 4}" fill="${dimCol}" font-size="9" font-weight="600" text-anchor="middle">12</text>`);
+      parts.push(`<text x="${px + 42}" y="${py + 17 * pitchSlope + 3}" fill="${dimCol}" font-size="9" font-weight="600">${state.pitch}</text>`);
+
+      for (const op of state.openings.filter(o => o.wall === 'front')) {
+        const spec = CATALOG[op.type];
+        const ow = spec.w * elScale;
+        const oh = spec.h * elScale;
+        const ox = feCx + op.u * elScale - ow / 2;
+        const oy = feBaseY - (op.sill + spec.h) * elScale;
+        parts.push(`<rect x="${ox}" y="${oy}" width="${ow}" height="${oh}" fill="${bg}" stroke="${ink}" stroke-width="1.4"/>`);
+        if (spec.category === 'garage') {
+          for (let r = 1; r < 4; r++) {
+            parts.push(`<line x1="${ox}" y1="${oy + (oh / 4) * r}" x2="${ox + ow}" y2="${oy + (oh / 4) * r}" stroke="${muted}" stroke-width="0.9"/>`);
+          }
+        } else if (spec.category === 'window') {
+          parts.push(`<line x1="${ox}" y1="${oy + oh / 2}" x2="${ox + ow}" y2="${oy + oh / 2}" stroke="${dimCol}" stroke-width="1.2"/>`);
+        }
+      }
+      drawDimLine(feCx + feW / 2 + feOver + 22, feBaseY - feH, feCx + feW / 2 + feOver + 22, feBaseY, fmtFeetInches(H), true);
+
+      // 3. RIGHT SIDE ELEVATION
+      const seCx = 895;
+      const seBaseY = 540;
+      const seD = D * elScale;
+      parts.push(`<text x="645" y="332" fill="${ink}" font-size="14" font-weight="700" letter-spacing="1">RIGHT SIDE ELEVATION</text>`);
+      parts.push(`<line x1="650" y1="${seBaseY}" x2="1140" y2="${seBaseY}" stroke="${ink}" stroke-width="1.8"/>`);
+      parts.push(`<rect x="${seCx - seD / 2}" y="${seBaseY - feH}" width="${seD}" height="${feH}" fill="${wallFill}" stroke="${ink}" stroke-width="1.8"/>`);
+      parts.push(`<rect x="${seCx - seD / 2 - feOver * 0.75}" y="${seBaseY - feH - feRise}" width="${seD + feOver * 1.5}" height="${feRise + eaveDropPx}" fill="${bg}" stroke="${ink}" stroke-width="1.8"/>`);
+
+      for (const op of state.openings.filter(o => o.wall === 'right')) {
+        const spec = CATALOG[op.type];
+        const ow = spec.w * elScale;
+        const oh = spec.h * elScale;
+        const ox = seCx + op.u * elScale - ow / 2;
+        const oy = seBaseY - (op.sill + spec.h) * elScale;
+        parts.push(`<rect x="${ox}" y="${oy}" width="${ow}" height="${oh}" fill="${bg}" stroke="${ink}" stroke-width="1.4"/>`);
+        if (spec.category === 'window') {
+          parts.push(`<line x1="${ox}" y1="${oy + oh / 2}" x2="${ox + ow}" y2="${oy + oh / 2}" stroke="${dimCol}" stroke-width="1.2"/>`);
+        }
+      }
+
+      // 4. TITLE BLOCK & BOM STRIP
+      parts.push(`<rect x="40" y="635" width="1120" height="145" fill="${bg}" stroke="${ink}" stroke-width="1.5"/>`);
+      parts.push(`<line x1="380" y1="635" x2="380" y2="780" stroke="${ink}" stroke-width="1"/>`);
+      parts.push(`<line x1="760" y1="635" x2="760" y2="780" stroke="${ink}" stroke-width="1"/>`);
+
+      parts.push(`<text x="60" y="666" fill="${dimCol}" font-size="11" font-weight="700" letter-spacing="1.5">FRAMECRAFT 3D</text>`);
+      parts.push(`<text x="60" y="692" fill="${ink}" font-size="20" font-weight="700">${fmtFeetInches(W)} × ${fmtFeetInches(D)} GARAGE</text>`);
+      parts.push(`<text x="60" y="716" fill="${muted}" font-size="11">Wall Height: ${fmtFeetInches(H)} • Roof Pitch: ${state.pitch}/12 Gable</text>`);
+      parts.push(`<text x="60" y="738" fill="${muted}" font-size="11">Foundation: 4" Monolithic Concrete Slab</text>`);
+      parts.push(`<text x="60" y="762" fill="${muted}" font-size="10">Generated: ${new Date().toLocaleDateString()}</text>`);
+
+      parts.push(`<text x="400" y="664" fill="${ink}" font-size="12" font-weight="700">STRUCTURAL SPECIFICATIONS</text>`);
+      parts.push(`<text x="400" y="688" fill="${muted}" font-size="11">• Wall Framing: ${state.studSize.toUpperCase()} SPF @ 16" O.C.</text>`);
+      parts.push(`<text x="400" y="708" fill="${muted}" font-size="11">• Roof System: Engineered Fink Trusses @ 24" O.C.</text>`);
+      parts.push(`<text x="400" y="728" fill="${muted}" font-size="11">• Sheathing: 1/2" 4×8 OSB Structural Panels</text>`);
+      parts.push(`<text x="400" y="748" fill="${muted}" font-size="11">• Exterior: ${state.sidingStyle.toUpperCase()} Siding / ${state.roofingStyle.toUpperCase()} Roof</text>`);
+      parts.push(`<text x="400" y="768" fill="${muted}" font-size="11">• Openings: ${state.openings.length} Total Cutouts</text>`);
+
+      parts.push(`<text x="780" y="664" fill="${ink}" font-size="12" font-weight="700">ESTIMATED MATERIAL TAKEOFF</text>`);
+      parts.push(`<text x="780" y="688" fill="${muted}" font-size="11">${state.studSize.toUpperCase()} Studs: <tspan fill="${ink}" font-weight="700">${bom.studs}</tspan>   |   Plates: <tspan fill="${ink}" font-weight="700">${bom.plateLF} LF</tspan></text>`);
+      parts.push(`<text x="780" y="710" fill="${muted}" font-size="11">Roof Trusses: <tspan fill="${ink}" font-weight="700">${bom.trusses}</tspan>   |   4×8 OSB: <tspan fill="${ink}" font-weight="700">${bom.osbSheets} shts</tspan></text>`);
+      parts.push(`<text x="780" y="732" fill="${muted}" font-size="11">4×8 Drywall: <tspan fill="${ink}" font-weight="700">${bom.drywallSheets} shts</tspan>   |   Siding: <tspan fill="${ink}" font-weight="700">${bom.sidingSqFt} sf</tspan></text>`);
+      parts.push(`<text x="780" y="754" fill="${muted}" font-size="11">Roofing: <tspan fill="${ink}" font-weight="700">${bom.roofingSqFt} sf</tspan>   |   Concrete: <tspan fill="${ink}" font-weight="700">${bom.concreteYd.toFixed(1)} yd³</tspan></text>`);
+
+      parts.push(`</svg>`);
+      return parts.join('');
+    }
+
+    function openBlueprintModal() {
+      currentBlueprintSVG = generateBlueprintSVG();
+      document.getElementById('bp-preview-wrap').innerHTML = currentBlueprintSVG;
+      const svgEl = document.querySelector('#bp-preview-wrap svg');
+      if (svgEl) {
+        svgEl.style.width = '100%';
+        svgEl.style.height = 'auto';
+        svgEl.style.maxHeight = '76vh';
+        svgEl.style.borderRadius = '10px';
+        svgEl.style.boxShadow = '0 10px 25px rgba(15,23,42,0.18)';
+      }
+      const modal = document.getElementById('blueprint-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    document.getElementById('btn-blueprints').onclick = openBlueprintModal;
+    document.getElementById('bp-close').onclick = () => {
+      const modal = document.getElementById('blueprint-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    };
+    document.getElementById('bp-theme-toggle').onclick = (e) => {
+      bpDarkTheme = !bpDarkTheme;
+      e.target.textContent = bpDarkTheme ? 'Theme: Classic Blueprint' : 'Theme: Architectural White';
+      openBlueprintModal();
+    };
+    document.getElementById('bp-download-svg').onclick = () => {
+      const blob = new Blob([currentBlueprintSVG], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `framecraft-blueprint-${Math.round(state.width)}x${Math.round(state.depth)}.svg`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Downloaded Blueprint SVG');
+    };
+    document.getElementById('bp-download-png').onclick = () => {
+      const img = new Image();
+      const svgBlob = new Blob([currentBlueprintSVG], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(svgBlob);
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 2400;
+        canvas.height = 1640;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, 2400, 1640);
+        URL.revokeObjectURL(url);
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = `framecraft-blueprint-${Math.round(state.width)}x${Math.round(state.depth)}.png`;
+        a.click();
+        showToast('Downloaded High-Res Blueprint PNG');
+      };
+      img.src = url;
+    };
+
+    // --- FEATURE 3: INTERIOR WALK-IN, EXTERIOR ORBIT & TOP VIEW CAMERA PRESETS ---
+    let cameraMode = 'exterior';
+    let camTransition = null;
+    const keysPressed = new Set();
+
+    function setCameraPreset(mode) {
+      cameraMode = mode;
+      const activeBtn = 'px-3.5 py-1.5 rounded-full bg-blue-600 text-white transition';
+      const idleBtn = 'px-3.5 py-1.5 rounded-full hover:bg-slate-100 text-slate-700 transition';
+      document.getElementById('cam-exterior').className = mode === 'exterior' ? activeBtn : idleBtn;
+      document.getElementById('cam-interior').className = mode === 'interior' ? activeBtn : idleBtn;
+      document.getElementById('cam-top').className = mode === 'top' ? activeBtn : idleBtn;
+
+      const hint = document.getElementById('bottom-hint');
+      handlesGroup.visible = (mode !== 'interior');
+      interiorLight.intensity = (mode === 'interior') ? 2.4 : 0.6;
+
+      if (mode === 'interior') {
+        hint.innerHTML = `<span class="text-emerald-300 font-semibold">WASD / Arrows</span> to walk • <span class="text-sky-300 font-semibold">Drag</span> to look 360° • <span class="text-amber-300 font-semibold">Click</span> doors/windows to open • <span class="text-slate-300 font-semibold">Esc</span> to exit`;
+        const startPos = new THREE.Vector3(0, 5.5, -state.depth * 0.25);
+        const lookAt = new THREE.Vector3(0, 5.5, -state.depth * 0.25 + 0.5);
+        camTransition = { pos: startPos, target: lookAt, fov: 68 };
+        controls.minDistance = 0.2;
+        controls.maxDistance = 1.5;
+        controls.maxPolarAngle = Math.PI - 0.12;
+        controls.enablePan = false;
+      } else if (mode === 'top') {
+        hint.innerHTML = `Top-Down Plan View • Drag <span class="text-amber-300 font-semibold">wall handles</span> to resize • Click <span class="text-sky-300 font-semibold">Exterior Orbit</span> to tilt`;
+        camTransition = {
+          pos: new THREE.Vector3(0, Math.max(state.width, state.depth) * 1.65, 0.1),
+          target: new THREE.Vector3(0, 0, 0),
+          fov: 42
+        };
+        controls.minDistance = 10;
+        controls.maxDistance = 115;
+        controls.maxPolarAngle = Math.PI / 2 - 0.02;
+        controls.enablePan = true;
+      } else {
+        hint.innerHTML = `Drag <span class="text-amber-300 font-semibold">wall handles</span> to resize • <span class="text-sky-300 font-semibold">Click</span> doors/windows to open • <span class="text-pink-300 font-semibold">Drag</span> openings for Canva smart-snap • Orbit: Drag background`;
+        camTransition = {
+          pos: new THREE.Vector3(28, 19, 32),
+          target: new THREE.Vector3(0, 4.5, 0),
+          fov: 42
+        };
+        controls.minDistance = 8;
+        controls.maxDistance = 105;
+        controls.maxPolarAngle = Math.PI / 2 - 0.02;
+        controls.enablePan = true;
+      }
+    }
+
+    document.getElementById('cam-exterior').onclick = () => setCameraPreset('exterior');
+    document.getElementById('cam-interior').onclick = () => setCameraPreset('interior');
+    document.getElementById('cam-top').onclick = () => setCameraPreset('top');
+    document.getElementById('cam-reset').onclick = () => setCameraPreset(cameraMode);
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        if (state.placingType) cancelPlacement();
+        else if (cameraMode === 'interior') setCameraPreset('exterior');
+        const modal = document.getElementById('blueprint-modal');
+        if (!modal.classList.contains('hidden')) {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+        }
+        return;
+      }
+      if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+      keysPressed.add(e.code);
+    });
+    window.addEventListener('keyup', (e) => keysPressed.delete(e.code));
+
+    // =========================================================================
+    // 11. ANIMATION LOOP & RESIZE HANDLER
+    // =========================================================================
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+    const walkForward = new THREE.Vector3();
+    const walkRight = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      // Smoothly animate doors & windows
+      const nowSec = performance.now() / 1000;
+      for (const entry of openingMeshes.values()) {
+        const op = entry.op;
+        const diff = op.targetOpen - op.openAmount;
+        if (Math.abs(diff) <= 0.001) continue;
+
+        if (op.animDuration && op.animStartTime != null) {
+          // Garage doors: linear progression synced to the audio clip length,
+          // in whichever direction (open or close) the animation is going.
+          const elapsed = nowSec - op.animStartTime;
+          const t = THREE.MathUtils.clamp(elapsed / op.animDuration, 0, 1);
+          op.openAmount = op.animFrom + (op.animTo - op.animFrom) * t;
+
+          // Fire a deferred sound (e.g. entry-door close) partway through.
+          if (op.pendingSound && !op.pendingSound.fired && elapsed >= op.pendingSound.delay) {
+            op.pendingSound.fired = true;
+            const ps = op.pendingSound.audio;
+            const ctx = audioListener.context;
+            const start = () => { if (ps.isPlaying) ps.stop(); ps.play(); };
+            if (ctx.state === 'suspended') ctx.resume().then(start).catch(() => {});
+            else start();
+          }
+
+          if (t >= 1) {
+            op.openAmount = op.animTo;
+            op.animStartTime = null;
+            op.animDuration = 0;
+            op.pendingSound = null;
+          }
+        } else {
+          // Other openings: exponential ease.
+          op.openAmount += diff * Math.min(1, dt * 6.5);
+        }
+        updateOpeningAnimation(op, entry.animData);
+      }
+
+      // Smooth camera preset transition
+      if (camTransition) {
+        const lerpAlpha = Math.min(1, dt * 6.0);
+        camera.position.lerp(camTransition.pos, lerpAlpha);
+        controls.target.lerp(camTransition.target, lerpAlpha);
+        camera.fov += (camTransition.fov - camera.fov) * lerpAlpha;
+        camera.updateProjectionMatrix();
+        if (camera.position.distanceTo(camTransition.pos) < 0.08 && Math.abs(camera.fov - camTransition.fov) < 0.2) {
+          camera.position.copy(camTransition.pos);
+          controls.target.copy(camTransition.target);
+          camera.fov = camTransition.fov;
+          camera.updateProjectionMatrix();
+          camTransition = null;
+        }
+      } else if (cameraMode === 'interior') {
+        const moveSpeed = 7.5 * dt;
+        camera.getWorldDirection(walkForward);
+        walkForward.y = 0;
+        if (walkForward.lengthSq() > 0.0001) walkForward.normalize();
+        walkRight.crossVectors(walkForward, camera.up).normalize();
+
+        const move = new THREE.Vector3();
+        if (keysPressed.has('KeyW') || keysPressed.has('ArrowUp')) move.add(walkForward);
+        if (keysPressed.has('KeyS') || keysPressed.has('ArrowDown')) move.sub(walkForward);
+        if (keysPressed.has('KeyD') || keysPressed.has('ArrowRight')) move.add(walkRight);
+        if (keysPressed.has('KeyA') || keysPressed.has('ArrowLeft')) move.sub(walkRight);
+
+        if (move.lengthSq() > 0) {
+          move.normalize().multiplyScalar(moveSpeed);
+          const margin = 1.35;
+          const nextX = THREE.MathUtils.clamp(camera.position.x + move.x, -state.width / 2 + margin, state.width / 2 - margin);
+          const nextZ = THREE.MathUtils.clamp(camera.position.z + move.z, -state.depth / 2 + margin, state.depth / 2 - margin);
+          const dx = nextX - camera.position.x;
+          const dz = nextZ - camera.position.z;
+          camera.position.x = nextX;
+          camera.position.z = nextZ;
+          controls.target.x += dx;
+          controls.target.z += dz;
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // Initial build & safe startup
+    syncDimensionInputs();
+    updateStudButtons();
+    rebuildStructure();
+
+    if (document.readyState === 'complete') {
+      animate();
+    } else {
+      window.addEventListener('load', animate);
+    }
+  </script>
+</body>
+</html>
