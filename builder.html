@@ -58,6 +58,7 @@
     }
     .swatch:hover { transform: scale(1.12); }
     .swatch.active { box-shadow: 0 0 0 2px #2563eb; transform: scale(1.12); }
+    .swatch-sm { width: 16px; height: 16px; border-width: 1.5px; }
 
     .toggle-btn {
       transition: all 0.15s ease;
@@ -111,6 +112,11 @@
         <input id="input-zip" type="text" inputmode="numeric" maxlength="5" value="90210" class="w-14 px-1.5 py-1 rounded-lg border border-slate-300 bg-white text-center font-mono text-[11px] text-slate-700" />
       </label>
       <div class="w-px h-4 bg-slate-200 mx-0.5"></div>
+      <div id="mode-toggle" class="flex items-center rounded-xl bg-slate-100 p-0.5 gap-0.5" title="Edit mode builds & arranges; Interact mode opens/closes doors & windows">
+        <button data-mode="edit" class="mode-btn px-2.5 py-1 rounded-lg font-semibold transition">✏️ Edit</button>
+        <button data-mode="interact" class="mode-btn px-2.5 py-1 rounded-lg font-semibold transition">🖐 Interact</button>
+      </div>
+      <div class="w-px h-4 bg-slate-200 mx-0.5"></div>
       <button id="btn-blueprints" class="px-3 py-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition flex items-center gap-1.5 shadow-sm">
         <span>📐</span><span>2D Blueprints</span>
       </button>
@@ -133,6 +139,10 @@
         <span class="text-slate-500 text-[11px]">Sill:</span>
         <input id="selected-sill-input" type="number" step="1" min="12" max="72" class="w-14 px-1.5 py-0.5 rounded-lg border border-slate-300 bg-white text-center font-mono text-xs" />
         <span class="text-slate-400 text-[11px]">in</span>
+      </div>
+      <div id="selected-color-wrap" class="hidden items-center gap-1.5 border-l border-slate-200 pl-3">
+        <span class="text-slate-500 text-[11px]">Color:</span>
+        <div id="selected-color-swatches" class="flex items-center gap-1"></div>
       </div>
       <button id="selected-toggle-btn" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-[11px]">Open / Close</button>
       <button id="selected-delete-btn" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-medium text-[11px]">Delete</button>
@@ -284,6 +294,11 @@
           <label class="text-[11px] font-medium text-slate-600 block mb-1">Trim Color</label>
           <div id="trim-swatches" class="flex items-center gap-1.5 flex-wrap"></div>
         </div>
+
+        <div>
+          <label class="text-[11px] font-medium text-slate-600 block mb-1">Window Color</label>
+          <div id="window-swatches" class="flex items-center gap-1.5 flex-wrap"></div>
+        </div>
       </div>
 
       <!-- Live Material Takeoff (BOM) -->
@@ -374,6 +389,7 @@
     const OSB_THICK = 0.5 * IN;
     const DRYWALL_THICK = 0.5 * IN;
     const SIDING_THICK = 0.75 * IN;
+    const ROOFING_THICK = OSB_THICK / 2;
     const SLAB_THICK = 4 * IN;
     const EAVE_OVERHANG = 1.0;
 
@@ -399,6 +415,11 @@
     const SIDING_COLORS = ['#e8e4dc', '#cad5df', '#8fa395', '#526273', '#9c6b53', '#363c42'];
     const ROOF_COLORS = ['#3b4048', '#252930', '#5c4b42', '#4a5d54', '#7a3b34'];
     const TRIM_COLORS = ['#f8fafc', '#e7e2d5', '#272c33', '#4b5563'];
+    const WINDOW_COLORS = ['#f8fafc', '#e7e2d5', '#272c33', '#4b5563', '#6b7280'];
+    const GARAGE_DOOR_COLORS = ['#f8fafc', '#e7e2d5', '#c9c2b4', '#6b7280', '#363c42', '#7a3b34'];
+    const ENTRY_DOOR_COLORS = ['#475569', '#7a3b34', '#2f6b4f', '#1f2937', '#c9a227', '#f8fafc'];
+    const DEFAULT_GARAGE_DOOR_COLOR = GARAGE_DOOR_COLORS[0];
+    const DEFAULT_ENTRY_DOOR_COLOR = ENTRY_DOOR_COLORS[0];
 
     const LAYER_DEFS = [
       { key: 'foundation', label: 'Foundation Slab' },
@@ -417,8 +438,8 @@
     let nextOpeningId = 1;
     function getDefaultOpenings() {
       return [
-        { id: nextOpeningId++, type: 'garage16', wall: 'front', u: 0, sill: 0, openAmount: 0, targetOpen: 0 },
-        { id: nextOpeningId++, type: 'entry36', wall: 'right', u: -5.5, sill: 0, openAmount: 0, targetOpen: 0 },
+        { id: nextOpeningId++, type: 'garage16', wall: 'front', u: 0, sill: 0, openAmount: 0, targetOpen: 0, color: DEFAULT_GARAGE_DOOR_COLOR },
+        { id: nextOpeningId++, type: 'entry36', wall: 'right', u: -5.5, sill: 0, openAmount: 0, targetOpen: 0, color: DEFAULT_ENTRY_DOOR_COLOR },
         { id: nextOpeningId++, type: 'window36', wall: 'right', u: 3.5, sill: 32 * IN, openAmount: 0, targetOpen: 0 },
         { id: nextOpeningId++, type: 'window36', wall: 'left', u: 0, sill: 32 * IN, openAmount: 0, targetOpen: 0 }
       ];
@@ -435,6 +456,7 @@
       roofingStyle: 'shingles',
       roofingColor: ROOF_COLORS[0],
       trimColor: TRIM_COLORS[0],
+      windowColor: WINDOW_COLORS[0],
       xray: false,
       layers: {
         foundation: true,
@@ -448,7 +470,9 @@
       },
       openings: getDefaultOpenings(),
       selectedOpeningId: null,
-      placingType: null
+      placingType: null,
+      // 'edit' = build/arrange only; 'interact' = open/close doors & windows
+      mode: 'edit'
     };
 
     const bom = {
@@ -868,17 +892,19 @@
       siding: new THREE.MeshStandardMaterial({ roughness: 0.72 }),
       roofing: new THREE.MeshStandardMaterial({ roughness: 0.78 }),
       trim: new THREE.MeshStandardMaterial({ color: state.trimColor, roughness: 0.45 }),
-      doorPanel: new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.52 }),
-      entryLeaf: new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.48 }),
+      windowFrame: new THREE.MeshStandardMaterial({ color: state.windowColor, roughness: 0.5 }),
+      doorPanel: new THREE.MeshStandardMaterial({ color: DEFAULT_GARAGE_DOOR_COLOR, roughness: 0.52 }),
+      entryLeaf: new THREE.MeshStandardMaterial({ color: DEFAULT_ENTRY_DOOR_COLOR, roughness: 0.48 }),
       glass: new THREE.MeshPhysicalMaterial({
         color: '#a8d1f0', roughness: 0.08, metalness: 0.1, transmission: 0.55, transparent: true, opacity: 0.62
       }),
       darkMetal: new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.35, metalness: 0.7 }),
       brass: new THREE.MeshStandardMaterial({ color: '#d4af37', roughness: 0.25, metalness: 0.85 }),
-      handleIdle: new THREE.MeshStandardMaterial({ color: '#f59e0b', emissive: '#b45309', emissiveIntensity: 0.35, roughness: 0.3 }),
-      handleHover: new THREE.MeshStandardMaterial({ color: '#fbbf24', emissive: '#d97706', emissiveIntensity: 0.7, roughness: 0.25 }),
+      handleIdle: new THREE.MeshStandardMaterial({ color: '#3b82f6', emissive: '#1d4ed8', emissiveIntensity: 0.15, roughness: 0.35, metalness: 0.1 }),
+      handleHover: new THREE.MeshStandardMaterial({ color: '#60a5fa', emissive: '#3b82f6', emissiveIntensity: 0.9, roughness: 0.25, metalness: 0.1 }),
       ghost: new THREE.MeshStandardMaterial({ color: '#ec4899', transparent: true, opacity: 0.45, roughness: 0.4 }),
-      selectOutline: new THREE.MeshBasicMaterial({ color: '#3b82f6', wireframe: true })
+      ghostInvalid: new THREE.MeshStandardMaterial({ color: '#ef4444', transparent: true, opacity: 0.5, roughness: 0.4 }),
+      selectOutline: new THREE.LineBasicMaterial({ color: '#3b82f6', depthTest: false, transparent: true })
     };
 
     function refreshProceduralMaterials() {
@@ -908,6 +934,7 @@
       materials.roofing.needsUpdate = true;
 
       materials.trim.color.set(state.trimColor);
+      materials.windowFrame.color.set(state.windowColor);
       materials.osb.map.repeat.set(1 / 4, 1 / 8);
       materials.concrete.map.repeat.set(0.125, 0.125);
     }
@@ -1046,6 +1073,14 @@
         return m;
       }
 
+      // Per-opening door color: clone the base material so each door can carry
+      // its own color without affecting other doors sharing the template.
+      function doorMaterial(baseMat, fallbackColor) {
+        const mat = baseMat.clone();
+        mat.color.set(op.color || fallbackColor);
+        return mat;
+      }
+
       // Exterior casing trim around all openings
       const trimW = 0.28;
       const trimD = 0.08;
@@ -1068,10 +1103,11 @@
         const panelCount = 4;
         const panelH = spec.h / panelCount;
         const panels = [];
+        const panelMat = doorMaterial(materials.doorPanel, DEFAULT_GARAGE_DOOR_COLOR);
         for (let i = 0; i < panelCount; i++) {
           const pGroup = new THREE.Group();
           pGroup.userData = { openingId: op.id };
-          const pMesh = addPart(new THREE.BoxGeometry(spec.w - 0.14, panelH - 0.03, 0.14), materials.doorPanel, 0, 0, 0, pGroup);
+          const pMesh = addPart(new THREE.BoxGeometry(spec.w - 0.14, panelH - 0.03, 0.14), panelMat, 0, 0, 0, pGroup);
           // Subtle recessed decorative panel accents
           const cols = spec.w > 12 ? 4 : 2;
           const insetW = (spec.w - 1.2) / cols - 0.28;
@@ -1112,7 +1148,8 @@
 
         const leafW = spec.w - 0.16;
         const leafH = spec.h - 0.12;
-        addPart(new THREE.BoxGeometry(leafW, leafH, 0.15), materials.entryLeaf, leafW / 2, leafH / 2 + 0.04, 0, hingePivot);
+        const leafMat = doorMaterial(materials.entryLeaf, DEFAULT_ENTRY_DOOR_COLOR);
+        addPart(new THREE.BoxGeometry(leafW, leafH, 0.15), leafMat, leafW / 2, leafH / 2 + 0.04, 0, hingePivot);
         // Upper glass lite + brass handles (both sides)
         addPart(new THREE.BoxGeometry(leafW * 0.58, leafH * 0.34, 0.17), materials.glass, leafW / 2, leafH * 0.72, 0, hingePivot);
         addPart(new THREE.SphereGeometry(0.1, 12, 12), materials.brass, leafW - 0.25, 3.0, 0.14, hingePivot);
@@ -1133,12 +1170,12 @@
           const g = new THREE.Group();
           g.position.set(0, yBase, zOffset);
           g.userData = { openingId: op.id };
-          addPart(new THREE.BoxGeometry(sashW, frameT, 0.1), materials.trim, 0, sashH / 2 - frameT / 2, 0, g);
-          addPart(new THREE.BoxGeometry(sashW, frameT, 0.1), materials.trim, 0, -sashH / 2 + frameT / 2, 0, g);
-          addPart(new THREE.BoxGeometry(frameT, sashH, 0.1), materials.trim, -sashW / 2 + frameT / 2, 0, 0, g);
-          addPart(new THREE.BoxGeometry(frameT, sashH, 0.1), materials.trim, sashW / 2 - frameT / 2, 0, 0, g);
+          addPart(new THREE.BoxGeometry(sashW, frameT, 0.1), materials.windowFrame, 0, sashH / 2 - frameT / 2, 0, g);
+          addPart(new THREE.BoxGeometry(sashW, frameT, 0.1), materials.windowFrame, 0, -sashH / 2 + frameT / 2, 0, g);
+          addPart(new THREE.BoxGeometry(frameT, sashH, 0.1), materials.windowFrame, -sashW / 2 + frameT / 2, 0, 0, g);
+          addPart(new THREE.BoxGeometry(frameT, sashH, 0.1), materials.windowFrame, sashW / 2 - frameT / 2, 0, 0, g);
           // Center muntin + glass pane
-          addPart(new THREE.BoxGeometry(0.04, sashH - frameT, 0.04), materials.trim, 0, 0, 0, g);
+          addPart(new THREE.BoxGeometry(0.04, sashH - frameT, 0.04), materials.windowFrame, 0, 0, 0, g);
           addPart(new THREE.BoxGeometry(sashW - frameT * 2, sashH - frameT * 2, 0.03), materials.glass, 0, 0, 0, g);
           root.add(g);
           return g;
@@ -1151,10 +1188,13 @@
         animData = { category: 'window', lowerSash, closedY, maxSlide: sashH - 0.18 };
       }
 
-      // Highlight wireframe if selected
+      // Highlight only the box edges when selected (no diagonal wireframe lines)
       if (state.selectedOpeningId === op.id) {
-        const hl = new THREE.Mesh(new THREE.BoxGeometry(spec.roW + 0.12, spec.roH + 0.12, wallDepth + 0.25), materials.selectOutline);
+        const boxGeo = new THREE.BoxGeometry(spec.roW + 0.12, spec.roH + 0.12, wallDepth + 0.25);
+        const hl = new THREE.LineSegments(new THREE.EdgesGeometry(boxGeo), materials.selectOutline);
+        boxGeo.dispose();
         hl.position.set(0, spec.roH / 2, jambZ);
+        hl.renderOrder = 998;
         root.add(hl);
       }
 
@@ -1438,20 +1478,33 @@
         const len = Math.hypot(dx, dy);
         if (len < 0.05) return;
         const ux = dx / len, uy = dy / len;      // along rafter toward ridge
-        const px = -uy, py = ux;                 // perpendicular (left of dir)
+        // Perpendicular pointing UP (toward the roof surface). Rotating the
+        // direction by +90° gives (-uy, ux); for the right-hand rafter (ux < 0)
+        // that points downward, so flip it. This keeps eaveTop/eaveBot consistent
+        // on both sides of the ridge.
+        let px = -uy, py = ux;
+        if (py < 0) { px = -px; py = -py; }
         const hc = chordW / 2;
-        // Square-cut eave end.
+        // Square-cut eave end (perpendicular to the rafter).
         const eaveTop = { x: eave.x + hc * px, y: eave.y + hc * py };
         const eaveBot = { x: eave.x - hc * px, y: eave.y - hc * py };
         // Vertical plumb cut at the ridge line (x = 0): where each face crosses x=0.
         const atX = (p) => ({ x: 0, y: p.y + uy * ((0 - p.x) / ux) });
         const ridgeTop = atX(eaveTop);
         const ridgeBot = atX(eaveBot);
+        // Plumb (vertical) cut at the eave: the end face is vertical at the eave's
+        // x. The top corner stays on the rafter's upper surface; the bottom corner
+        // is directly below it by the rafter's vertical thickness (chordW / cos).
+        // NOTE: ux is negative for the right-hand rafter, so use |ux| here.
+        const eaveX = eave.x;
+        const eaveTopPlumb = { x: eaveX, y: eaveTop.y + uy * ((eaveX - eaveTop.x) / ux) };
+        const verticalThickness = chordW / Math.cos(Math.atan2(uy, Math.abs(ux)));
+        const eaveBotPlumb = { x: eaveX, y: eaveTopPlumb.y - verticalThickness };
         const shape = new THREE.Shape();
-        shape.moveTo(eaveBot.x, eaveBot.y);
+        shape.moveTo(eaveBotPlumb.x, eaveBotPlumb.y);
         shape.lineTo(ridgeBot.x, ridgeBot.y);
         shape.lineTo(ridgeTop.x, ridgeTop.y);
-        shape.lineTo(eaveTop.x, eaveTop.y);
+        shape.lineTo(eaveTopPlumb.x, eaveTopPlumb.y);
         shape.closePath();
         const geo = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
         geo.translate(0, 0, -thick / 2);
@@ -1598,10 +1651,21 @@
       const slopeLen = Math.hypot(halfSpan, halfSpan * pitchSlope);
       const slopeAngle = Math.atan2(pitchSlope, 1);
       const roofLenZ = D + 1.5;
-      const roofPeakY = H + ridgeRise + trussChordW + 0.06;
+      // Height of the rafter's upper surface at the ridge. The rafter centerline at
+      // the ridge is H + ridgeRise + trussChordW/2; its top face is half the chord
+      // width above that, measured perpendicular to the slope (so /cos vertically).
+      const rafterTopPeakY = H + ridgeRise + trussChordW / 2 + (trussChordW / 2) / Math.cos(slopeAngle);
+      // Roofing sits on top of the OSB deck, which rests on the rafter top surface.
+      // roofPeakY is the roofing panel's center plane; its bottom face is half the
+      // panel thickness below that, so add OSB_THICK + half the panel thickness.
+      const roofPeakY = rafterTopPeakY + OSB_THICK / Math.cos(slopeAngle) + (ROOFING_THICK / 2) / Math.cos(slopeAngle);
 
       for (const side of [-1, 1]) {
-        const panelGeo = new THREE.BoxGeometry(slopeLen, 0.14, roofLenZ);
+        // Roofing extends 1.5" past the fascia board's outer face.
+        const fasciaOuterX = halfSpan + 0.04 + 0.06;
+        const panelHalfSpan = fasciaOuterX + 1.5 * IN;
+        const panelSlopeLen = Math.hypot(panelHalfSpan, panelHalfSpan * pitchSlope);
+        const panelGeo = new THREE.BoxGeometry(panelSlopeLen, ROOFING_THICK, roofLenZ);
         const uvAttr = panelGeo.attributes.uv;
         // Box top-face UVs: x spans slopeLen (slope direction), y spans roofLenZ (ridge direction).
         if (state.roofingStyle === 'shingles') {
@@ -1610,26 +1674,54 @@
           for (let i = 0; i < uvAttr.count; i++) {
             const u = uvAttr.getX(i);
             const v = uvAttr.getY(i);
-            uvAttr.setXY(i, v * (roofLenZ / SHINGLE_TILE_W_FT), u * (slopeLen / SHINGLE_TILE_H_FT));
+            uvAttr.setXY(i, v * (roofLenZ / SHINGLE_TILE_W_FT), u * (panelSlopeLen / SHINGLE_TILE_H_FT));
           }
         } else {
           // Metal/other: original 4 ft tile convention (repeat 0.25 applied on the texture).
           for (let i = 0; i < uvAttr.count; i++) {
-            uvAttr.setXY(i, uvAttr.getX(i) * (slopeLen / 4), uvAttr.getY(i) * (roofLenZ / 4));
+            uvAttr.setXY(i, uvAttr.getX(i) * (panelSlopeLen / 4), uvAttr.getY(i) * (roofLenZ / 4));
           }
         }
         const panel = new THREE.Mesh(panelGeo, materials.roofing);
-        const midX = side * (halfSpan / 2);
-        const midY = roofPeakY - (halfSpan / 2) * pitchSlope;
+        const midX = side * (panelHalfSpan / 2);
+        const midY = roofPeakY - (panelHalfSpan / 2) * pitchSlope;
         panel.position.set(midX, midY, 0);
         panel.rotation.z = -side * slopeAngle;
         panel.castShadow = true;
         panel.receiveShadow = true;
         groups.roofing.add(panel);
 
+        // OSB roof deck resting on top of the rafters. Its bottom face meets the
+        // rafter top surface (rafterTopPeakY at the ridge). The roofing extends
+        // 0.5" past the deck, so the deck's half-span is 0.5" shorter.
+        const deckHalfSpan = panelHalfSpan - 0.5 * IN;
+        const deckSlopeLen = Math.hypot(deckHalfSpan, deckHalfSpan * pitchSlope);
+        const deckGeo = new THREE.BoxGeometry(deckSlopeLen, OSB_THICK, roofLenZ);
+        // Scale deck UVs so the OSB texture tiles at a consistent size across the
+        // roof (the material's repeat is tuned for the wall panels).
+        const deckUv = deckGeo.attributes.uv;
+        for (let i = 0; i < deckUv.count; i++) {
+          deckUv.setXY(i, deckUv.getX(i) * (deckSlopeLen / 4), deckUv.getY(i) * (roofLenZ / 4));
+        }
+        const deck = new THREE.Mesh(deckGeo, materials.osb);
+        // Deck center is half its thickness above the rafter top surface.
+        const deckMidX = side * (deckHalfSpan / 2);
+        const deckCenterY = rafterTopPeakY + (OSB_THICK / 2) / Math.cos(slopeAngle) - (deckHalfSpan / 2) * pitchSlope;
+        deck.position.set(deckMidX, deckCenterY, 0);
+        deck.rotation.z = -side * slopeAngle;
+        deck.castShadow = true;
+        deck.receiveShadow = true;
+        groups.sheathing.add(deck);
+
         const fasciaGeo = new THREE.BoxGeometry(0.12, 0.55, roofLenZ);
         const fascia = new THREE.Mesh(fasciaGeo, materials.trim);
-        fascia.position.set(side * (halfSpan + 0.04), roofPeakY - halfSpan * pitchSlope - 0.22, 0);
+        // The fascia's outer face should meet the underside of the roofing panel
+        // at the eave. The panel's top face runs along the roof plane; its bottom
+        // face is ROOFING_THICK lower (perpendicular to the slope). At the fascia's outer
+        // x, the underside height is roofPeakY - x*pitchSlope - ROOFING_THICK/cos(slopeAngle).
+        const fasciaOuterXAbs = halfSpan + 0.04 + 0.06;
+        const panelUndersideAtFascia = roofPeakY - fasciaOuterXAbs * pitchSlope - ROOFING_THICK / Math.cos(slopeAngle);
+        fascia.position.set(side * (halfSpan + 0.04), panelUndersideAtFascia - 0.275, 0);
         groups.roofing.add(fascia);
       }
 
@@ -1661,13 +1753,18 @@
     // =========================================================================
     function rebuildHandles() {
       clearGroup(handlesGroup);
-      const handleY = 0.65;
-      const offset = 1.65;
+      // Slim bars sitting on the gravel apron's edge (the grey base under the slab).
+      // The apron extends 2 ft beyond the slab on every side; its top is just below
+      // the slab top (y = -SLAB_THICK + 0.05).
+      const apronTopY = -SLAB_THICK + 0.05;
+      const handleY = apronTopY + 0.06;
+      const offset = 2.0; // apron edge is 2 ft outside the wall/slab face
 
       for (const wallId of WALL_IDS) {
         const pos = wallToWorld(wallId, 0, handleY, offset);
-        const pillGeo = new THREE.CapsuleGeometry(0.32, 1.3, 6, 12);
-        const mesh = new THREE.Mesh(pillGeo, materials.handleIdle);
+        const barLen = Math.min(getWallLength(wallId) * 0.5, 4.0);
+        const barGeo = new THREE.CapsuleGeometry(0.06, barLen, 4, 8);
+        const mesh = new THREE.Mesh(barGeo, materials.handleIdle);
         mesh.position.copy(pos);
         mesh.rotation.z = Math.PI / 2;
         mesh.rotation.y = getWallRotationY(wallId);
@@ -1688,7 +1785,7 @@
       snapGuidesGroup.add(line);
     }
 
-    function computeSmartSnap(wallId, rawU, type, excludeId = null) {
+    function computeSmartSnap(wallId, rawU, type, excludeId = null, curSill = null) {
       const spec = CATALOG[type];
       const wallLen = getWallLength(wallId);
       const halfWall = wallLen / 2;
@@ -1708,7 +1805,7 @@
       for (const other of state.openings) {
         if (other.id === excludeId) continue;
         if (other.wall === oppWall) {
-          candidates.push({ u: -other.u, label: 'Aligned w/ Opposite Wall', color: '#a855f7' });
+          candidates.push({ u: -other.u, label: 'Aligned w/ Opposite Wall', color: '#a855f7', other });
         }
       }
 
@@ -1731,6 +1828,16 @@
         const pBot = wallToWorld(wallId, u, 0, OSB_THICK + SIDING_THICK + 0.15);
         const pTop = wallToWorld(wallId, u, state.wallHeight + 0.6, OSB_THICK + SIDING_THICK + 0.15);
         addSnapGuideLine(pBot, pTop, best.color);
+        // When aligned with an opening on the opposite wall, draw a connecting
+        // line between the two openings' centers to visualize the alignment.
+        if (best.other) {
+          const other = best.other;
+          const otherSpec = CATALOG[other.type];
+          const curSpec = CATALOG[type];
+          const curCenter = wallToWorld(wallId, u, (curSill ?? spec.defaultSill) + curSpec.roH / 2, 0);
+          const otherCenter = wallToWorld(other.wall, other.u, other.sill + otherSpec.roH / 2, 0);
+          addSnapGuideLine(curCenter, otherCenter, best.color);
+        }
       } else {
         u = Math.round(u * 2) / 2; // 6" increments
         u = THREE.MathUtils.clamp(u, -maxU, maxU);
@@ -1779,6 +1886,70 @@
       return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, pt);
     }
 
+    // World-space bounding box for an opening, matching the selection outline
+    // (roW/roH footprint across the wall thickness). Used for hit-testing so the
+    // whole opening is grabbable, not just its visible parts.
+    function getOpeningBounds(op) {
+      const spec = CATALOG[op.type];
+      const lumber = LUMBER[state.studSize];
+      const wallDepth = lumber.depth + OSB_THICK + SIDING_THICK + DRYWALL_THICK;
+      const extFace = OSB_THICK + SIDING_THICK;
+      const intFace = -lumber.depth - DRYWALL_THICK;
+      const jambZ = (extFace + intFace) / 2;
+      const box = new THREE.Box3();
+      const center = wallToWorld(op.wall, op.u, op.sill + spec.roH / 2, jambZ);
+      const half = new THREE.Vector3((spec.roW + 0.12) / 2, (spec.roH + 0.12) / 2, (wallDepth + 0.25) / 2);
+      // Axis-aligned walls: swap extents for the side walls (rotated 90°).
+      const sideWall = op.wall === 'left' || op.wall === 'right';
+      box.set(
+        center.clone().add(new THREE.Vector3(sideWall ? -half.z : -half.x, -half.y, sideWall ? -half.x : -half.z)),
+        center.clone().add(new THREE.Vector3(sideWall ? half.z : half.x, half.y, sideWall ? half.x : half.z))
+      );
+      return box;
+    }
+
+    // Returns the opening id whose bounding box the ray hits (nearest first),
+    // or null. Box-based so the whole opening is grabbable, not just visible parts.
+    // Returns null when openings are hidden (x-ray mode or layer toggled off).
+    function pickOpening() {
+      if (!groups.openings.visible) return null;
+      let best = null;
+      let bestDist = Infinity;
+      for (const op of state.openings) {
+        const hit = raycaster.ray.intersectBox(getOpeningBounds(op), new THREE.Vector3());
+        if (hit) {
+          const d = hit.distanceTo(raycaster.ray.origin);
+          if (d < bestDist) { bestDist = d; best = op.id; }
+        }
+      }
+      return best;
+    }
+
+    // True if a proposed opening (wall, u, sill, type) would overlap any existing
+    // opening on the same wall, considering both horizontal (u) and vertical (sill)
+    // extents. A small gap is required so openings don't touch/intersect.
+    function openingOverlaps(wallId, u, sill, type, excludeId = null) {
+      const spec = CATALOG[type];
+      const gap = 0.1; // required clearance in feet
+      const l = u - spec.roW / 2 - gap;
+      const r = u + spec.roW / 2 + gap;
+      const b = sill - gap;
+      const t = sill + spec.roH + gap;
+      for (const other of state.openings) {
+        if (other.id === excludeId) continue;
+        if (other.wall !== wallId) continue;
+        const os = CATALOG[other.type];
+        const ol = other.u - os.roW / 2;
+        const or = other.u + os.roW / 2;
+        const ob = other.sill;
+        const ot = other.sill + os.roH;
+        const overlapU = l < or && r > ol;
+        const overlapV = b < ot && t > ob;
+        if (overlapU && overlapV) return true;
+      }
+      return false;
+    }
+
     function updatePlacementGhost(e) {
       if (!state.placingType) return null;
       updatePointer(e);
@@ -1816,15 +1987,17 @@
       const rawU = worldToWallU(bestWall, bestPt);
       const snap = computeSmartSnap(bestWall, rawU, state.placingType);
       const sill = spec.defaultSill;
+      const invalid = openingOverlaps(bestWall, snap.u, sill, state.placingType);
 
-      const gMesh = new THREE.Mesh(new THREE.BoxGeometry(spec.roW, spec.roH, 0.8), materials.ghost);
+      const gMesh = new THREE.Mesh(new THREE.BoxGeometry(spec.roW, spec.roH, 0.8), invalid ? materials.ghostInvalid : materials.ghost);
       const pos = wallToWorld(bestWall, snap.u, sill + spec.roH / 2, 0.1);
       gMesh.position.copy(pos);
       gMesh.rotation.y = getWallRotationY(bestWall);
       ghostGroup.add(gMesh);
 
-      showFloatingHUD(e.clientX, e.clientY, snap.snapLabel, `L: ${fmtFeetInches(snap.distLeft)}  •  R: ${fmtFeetInches(snap.distRight)}`);
-      return { wall: bestWall, u: snap.u, sill };
+      const label = invalid ? '✕ Overlaps existing opening' : snap.snapLabel;
+      showFloatingHUD(e.clientX, e.clientY, label, `L: ${fmtFeetInches(snap.distLeft)}  •  R: ${fmtFeetInches(snap.distRight)}`);
+      return { wall: bestWall, u: snap.u, sill, invalid };
     }
 
     renderer.domElement.addEventListener('pointerdown', (e) => {
@@ -1836,7 +2009,12 @@
       // 1. Placement Mode Click
       if (state.placingType) {
         const placement = updatePlacementGhost(e);
+        if (placement && placement.invalid) {
+          showToast('Cannot place here — overlaps an existing opening');
+          return;
+        }
         if (placement) {
+          const newCategory = CATALOG[state.placingType].category;
           const newOp = {
             id: nextOpeningId++,
             type: state.placingType,
@@ -1844,7 +2022,9 @@
             u: placement.u,
             sill: placement.sill,
             openAmount: 0,
-            targetOpen: 0
+            targetOpen: 0,
+            color: newCategory === 'garage' ? DEFAULT_GARAGE_DOOR_COLOR
+              : newCategory === 'entry' ? DEFAULT_ENTRY_DOOR_COLOR : undefined
           };
           state.openings.push(newOp);
           state.selectedOpeningId = newOp.id;
@@ -1864,7 +2044,7 @@
         const handleHits = raycaster.intersectObjects(handlesGroup.children, false);
         if (handleHits.length > 0) {
           const wallId = handleHits[0].object.userData.handleWall;
-          dragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0.65, 0));
+          dragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -SLAB_THICK + 0.11, 0));
           dragState = { mode: 'handle', wallId };
           controls.enabled = false;
           renderer.domElement.style.cursor = 'grabbing';
@@ -1873,22 +2053,22 @@
       }
 
       // 3. Check Interactive Openings (Click to Open/Close, Drag to Move)
-      const openingHits = raycaster.intersectObjects(groups.openings.children, true);
-      if (openingHits.length > 0) {
-        const openingId = openingHits[0].object.userData.openingId;
+      const openingId = pickOpening();
+      if (openingId !== null) {
         const op = state.openings.find(o => o.id === openingId);
         if (op) {
           const isSelected = state.selectedOpeningId === openingId;
+          const interact = state.mode === 'interact';
           dragState = {
             mode: 'opening',
             op,
             plane: getWallPlane(op.wall),
             moved: false,
-            // Only an already-selected opening can be dragged; otherwise the
-            // pointerdown is treated as a click (select/toggle) and orbit stays live.
-            canDrag: isSelected
+            // Interact mode: click toggles open/close (no drag).
+            // Edit mode: only an already-selected opening can be dragged.
+            canDrag: !interact && isSelected
           };
-          if (isSelected) controls.enabled = false;
+          if (dragState.canDrag) controls.enabled = false;
           return;
         }
       }
@@ -1941,14 +2121,16 @@
           if (distPx > 6) dragState.moved = true;
           if (dragState.moved && raycaster.ray.intersectPlane(dragState.plane, rayHit)) {
             const rawU = worldToWallU(dragState.op.wall, rayHit);
-            const snap = computeSmartSnap(dragState.op.wall, rawU, dragState.op.type, dragState.op.id);
-            if (Math.abs(snap.u - dragState.op.u) > 0.001) {
+            const snap = computeSmartSnap(dragState.op.wall, rawU, dragState.op.type, dragState.op.id, dragState.op.sill);
+            const blocked = openingOverlaps(dragState.op.wall, snap.u, dragState.op.sill, dragState.op.type, dragState.op.id);
+            if (!blocked && Math.abs(snap.u - dragState.op.u) > 0.001) {
               dragState.op.u = snap.u;
               state.selectedOpeningId = dragState.op.id;
               rebuildStructure();
               updateSelectedBar();
             }
-            showFloatingHUD(e.clientX, e.clientY, snap.snapLabel, `L: ${fmtFeetInches(snap.distLeft)}  •  R: ${fmtFeetInches(snap.distRight)}`);
+            const label = blocked ? '✕ Overlaps existing opening' : snap.snapLabel;
+            showFloatingHUD(e.clientX, e.clientY, label, `L: ${fmtFeetInches(snap.distLeft)}  •  R: ${fmtFeetInches(snap.distRight)}`);
           }
           return;
         }
@@ -1964,11 +2146,14 @@
         renderer.domElement.style.cursor = 'grab';
         return;
       }
-      const oHits = raycaster.intersectObjects(groups.openings.children, true);
-      if (oHits.length > 0) {
-        const hoveredId = oHits[0].object.userData.openingId;
-        // Selected openings can be dragged; unselected ones are click-to-select.
-        renderer.domElement.style.cursor = (state.selectedOpeningId === hoveredId) ? 'move' : 'pointer';
+      const hoveredId = pickOpening();
+      if (hoveredId !== null) {
+        if (state.mode === 'interact') {
+          renderer.domElement.style.cursor = 'pointer';
+        } else {
+          // Selected openings can be dragged; unselected ones are click-to-select.
+          renderer.domElement.style.cursor = (state.selectedOpeningId === hoveredId) ? 'move' : 'pointer';
+        }
       } else {
         renderer.domElement.style.cursor = 'default';
       }
@@ -1984,11 +2169,15 @@
         const wasClick = !dragState.moved && distPx <= 6;
         if (wasClick) {
           const op = dragState.op;
-          op.targetOpen = op.targetOpen > 0.5 ? 0 : 1;
-          playDoorSound(op);
-          state.selectedOpeningId = op.id;
-          rebuildStructure();
-          updateSelectedBar();
+          if (state.mode === 'interact') {
+            // Interact mode: only toggle open/close, no selection/highlight.
+            op.targetOpen = op.targetOpen > 0.5 ? 0 : 1;
+            playDoorSound(op);
+          } else {
+            state.selectedOpeningId = op.id;
+            rebuildStructure();
+            updateSelectedBar();
+          }
         }
       }
       dragState = null;
@@ -2007,6 +2196,12 @@
           ? (def.key === 'foundation' || def.key === 'framing' || def.key === 'trusses')
           : state.layers[def.key];
         groups[def.key].visible = visible;
+      }
+      // Deselect any opening that is no longer visible (x-ray or layer hidden).
+      if (!groups.openings.visible && state.selectedOpeningId !== null) {
+        state.selectedOpeningId = null;
+        rebuildStructure();
+        updateSelectedBar();
       }
       renderLayerToggles();
     }
@@ -2118,17 +2313,17 @@
     document.getElementById('stud-2x4').onclick = () => { state.studSize = '2x4'; updateStudButtons(); rebuildStructure(); };
     document.getElementById('stud-2x6').onclick = () => { state.studSize = '2x6'; updateStudButtons(); rebuildStructure(); };
 
-    function renderSwatches(containerId, colors, activeColor, onSelect) {
+    function renderSwatches(containerId, colors, activeColor, onSelect, className = 'swatch') {
       const el = document.getElementById(containerId);
       el.innerHTML = '';
       for (const c of colors) {
         const btn = document.createElement('button');
-        btn.className = `swatch ${c === activeColor ? 'active' : ''}`;
+        btn.className = `${className} ${c === activeColor ? 'active' : ''}`;
         btn.style.backgroundColor = c;
         btn.onclick = () => {
           onSelect(c);
           refreshProceduralMaterials();
-          renderSwatches(containerId, colors, c, onSelect);
+          renderSwatches(containerId, colors, c, onSelect, className);
         };
         el.appendChild(btn);
       }
@@ -2139,6 +2334,7 @@
     renderSwatches('siding-swatches', SIDING_COLORS, state.sidingColor, c => { state.sidingColor = c; });
     renderSwatches('roofing-swatches', ROOF_COLORS, state.roofingColor, c => { state.roofingColor = c; });
     renderSwatches('trim-swatches', TRIM_COLORS, state.trimColor, c => { state.trimColor = c; });
+    renderSwatches('window-swatches', WINDOW_COLORS, state.windowColor, c => { state.windowColor = c; });
 
     function updateBOMUI() {
       document.getElementById('bom-stud-size').textContent = state.studSize.replace('x', '×');
@@ -2336,6 +2532,30 @@
       refreshPricing();
     });
 
+    // Edit / Interact mode toggle
+    function setMode(mode) {
+      state.mode = mode;
+      if (mode === 'interact' && state.placingType) cancelPlacement();
+      // Interact mode has no selection/highlight; clear any active selection.
+      if (mode === 'interact' && state.selectedOpeningId !== null) {
+        state.selectedOpeningId = null;
+        rebuildStructure();
+        updateSelectedBar();
+      }
+      document.querySelectorAll('#mode-toggle .mode-btn').forEach(btn => {
+        const active = btn.dataset.mode === mode;
+        btn.classList.toggle('bg-white', active);
+        btn.classList.toggle('text-slate-900', active);
+        btn.classList.toggle('shadow-sm', active);
+        btn.classList.toggle('text-slate-500', !active);
+      });
+      document.getElementById('selected-toggle-btn').classList.add('hidden');
+      renderer.domElement.style.cursor = 'default';
+    }
+    document.querySelectorAll('#mode-toggle .mode-btn').forEach(btn => {
+      btn.onclick = () => setMode(btn.dataset.mode);
+    });
+
     // Placement Mode & Selected Opening Bar
     function startPlacement(type) {
       state.placingType = type;
@@ -2361,6 +2581,7 @@
     function updateSelectedBar() {
       const bar = document.getElementById('selected-bar');
       const sillWrap = document.getElementById('selected-sill-wrap');
+      const colorWrap = document.getElementById('selected-color-wrap');
       const op = state.openings.find(o => o.id === state.selectedOpeningId);
       if (!op) {
         bar.classList.add('hidden');
@@ -2375,6 +2596,21 @@
       } else {
         sillWrap.classList.add('hidden');
         sillWrap.classList.remove('flex');
+      }
+      // Garage & entry doors carry their own color; windows use the global window color.
+      if (spec.category === 'garage' || spec.category === 'entry') {
+        colorWrap.classList.remove('hidden');
+        colorWrap.classList.add('flex');
+        const palette = spec.category === 'garage' ? GARAGE_DOOR_COLORS : ENTRY_DOOR_COLORS;
+        const fallback = spec.category === 'garage' ? DEFAULT_GARAGE_DOOR_COLOR : DEFAULT_ENTRY_DOOR_COLOR;
+        renderSwatches('selected-color-swatches', palette, op.color || fallback, c => {
+          op.color = c;
+          rebuildStructure();
+          updateSelectedBar();
+        }, 'swatch swatch-sm');
+      } else {
+        colorWrap.classList.add('hidden');
+        colorWrap.classList.remove('flex');
       }
       bar.classList.remove('hidden');
     }
@@ -2430,6 +2666,7 @@
         state.roofingStyle = data.materials.roofingStyle || state.roofingStyle;
         state.roofingColor = data.materials.roofingColor || state.roofingColor;
         state.trimColor = data.materials.trimColor || state.trimColor;
+        state.windowColor = data.materials.windowColor || state.windowColor;
       }
       if (data.layerVisibility) {
         for (const key of Object.keys(state.layers)) {
@@ -2441,15 +2678,21 @@
 
       state.openings = data.openings
         .filter(o => CATALOG[o.type] && WALL_IDS.includes(o.wall))
-        .map(o => ({
-          id: nextOpeningId++,
-          type: o.type,
-          wall: o.wall,
-          u: Number(o.u) || 0,
-          sill: Number(o.sill) || 0,
-          openAmount: 0,
-          targetOpen: 0
-        }));
+        .map(o => {
+          const category = CATALOG[o.type].category;
+          const fallback = category === 'garage' ? DEFAULT_GARAGE_DOOR_COLOR
+            : category === 'entry' ? DEFAULT_ENTRY_DOOR_COLOR : undefined;
+          return {
+            id: nextOpeningId++,
+            type: o.type,
+            wall: o.wall,
+            u: Number(o.u) || 0,
+            sill: Number(o.sill) || 0,
+            openAmount: 0,
+            targetOpen: 0,
+            color: (category === 'garage' || category === 'entry') ? (o.color || fallback) : undefined
+          };
+        });
       state.selectedOpeningId = null;
 
       // Clamp dimensions after openings are known so a saved project can't
@@ -2465,6 +2708,7 @@
       renderSwatches('siding-swatches', SIDING_COLORS, state.sidingColor, c => { state.sidingColor = c; });
       renderSwatches('roofing-swatches', ROOF_COLORS, state.roofingColor, c => { state.roofingColor = c; });
       renderSwatches('trim-swatches', TRIM_COLORS, state.trimColor, c => { state.trimColor = c; });
+      renderSwatches('window-swatches', WINDOW_COLORS, state.windowColor, c => { state.windowColor = c; });
       syncDimensionInputs();
       updateStudButtons();
       refreshProceduralMaterials();
@@ -2486,14 +2730,16 @@
           sidingColor: state.sidingColor,
           roofingStyle: state.roofingStyle,
           roofingColor: state.roofingColor,
-          trimColor: state.trimColor
+          trimColor: state.trimColor,
+          windowColor: state.windowColor
         },
         layerVisibility: { ...state.layers },
         openings: state.openings.map(o => ({
           type: o.type,
           wall: o.wall,
           u: Number(o.u.toFixed(4)),
-          sill: Number(o.sill.toFixed(4))
+          sill: Number(o.sill.toFixed(4)),
+          ...(o.color ? { color: o.color } : {})
         }))
       };
 
@@ -2546,7 +2792,7 @@
         materials: {
           sidingStyle: 'lap', sidingColor: SIDING_COLORS[0],
           roofingStyle: 'shingles', roofingColor: ROOF_COLORS[0],
-          trimColor: TRIM_COLORS[0]
+          trimColor: TRIM_COLORS[0], windowColor: WINDOW_COLORS[0]
         },
         layerVisibility: {
           foundation: true, framing: true, trusses: true, sheathing: true,
@@ -2882,6 +3128,10 @@
         return;
       }
       if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+      if (e.code === 'KeyE' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setMode(state.mode === 'edit' ? 'interact' : 'edit');
+        return;
+      }
       keysPressed.add(e.code);
     });
     window.addEventListener('keyup', (e) => keysPressed.delete(e.code));
@@ -2988,6 +3238,7 @@
     // Initial build & safe startup
     syncDimensionInputs();
     updateStudButtons();
+    setMode(state.mode);
     rebuildStructure();
 
     if (document.readyState === 'complete') {
