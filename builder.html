@@ -922,6 +922,29 @@
       return (wallId === 'front' || wallId === 'back') ? state.width : state.depth;
     }
 
+    // Minimum wall length needed to fit every opening on the wall, plus a
+    // 2' clearance on each side (mirrors the "2' from edge" snap targets).
+    // Returns 0 when the wall has no openings.
+    function getMinWallLength(wallId) {
+      let minLen = 0;
+      for (const op of state.openings) {
+        if (op.wall !== wallId) continue;
+        const spec = CATALOG[op.type];
+        if (!spec) continue;
+        minLen = Math.max(minLen, spec.roW + 4.0);
+      }
+      return minLen;
+    }
+
+    // Minimum building width/depth implied by the openings on each axis.
+    // Front/back walls span the width; left/right walls span the depth.
+    function getMinDimensions() {
+      return {
+        width: Math.max(12, getMinWallLength('front'), getMinWallLength('back')),
+        depth: Math.max(12, getMinWallLength('left'), getMinWallLength('right'))
+      };
+    }
+
     // Converts wall-local (u, y, outOffset) to world Vector3.
     // outOffset = 0 is the exterior face of the framing studs.
     function wallToWorld(wallId, u, y, outOffset = 0) {
@@ -1356,6 +1379,7 @@
       const trussCount = Math.floor(D / TRUSS_OC) + 1;
       const trussChordW = 3.5 * IN;
       const trussThick = 1.5 * IN;
+      const trussSlopeAngle = Math.atan(pitchSlope);
 
       function addBeam3D(bucket, p1, p2, height, thick) {
         const dir = new THREE.Vector3().subVectors(p2, p1);
@@ -1365,6 +1389,77 @@
         const angle = Math.atan2(dir.y, dir.x);
         const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle);
         bucket.push({ pos: mid, quat, scale: new THREE.Vector3(len, height, thick) });
+      }
+
+      // Gable-end studs need a top face cut at the roof pitch so the whole top
+      // bears flush against the sloped rafter. Built as an extruded profile
+      // (flat bottom, angled top) since the shared unit box can't be mitered.
+      const gableStudMeshes = [];
+      function addGableStud(gx, bottomY, topCenterY, width, thick, z) {
+        const halfW = width / 2;
+        // Top edge follows the roof slope: y rises toward the ridge (x -> 0).
+        // A stud straddling the ridge gets a pointed top at the peak, since both
+        // rafters meet there and the top can't follow a single slope.
+        const straddlesRidge = gx - halfW < 0 && gx + halfW > 0;
+        const slopeSign = gx < 0 ? 1 : -1;
+        const shape = new THREE.Shape();
+        shape.moveTo(-halfW, bottomY);
+        shape.lineTo(halfW, bottomY);
+        if (straddlesRidge) {
+          // Peak at the ridge (x = 0), sloping down to each outer corner.
+          const ridgeBottomY = topCenterY + (Math.abs(gx)) * pitchSlope;
+          const cornerY = ridgeBottomY - halfW * pitchSlope;
+          shape.lineTo(halfW, cornerY);
+          shape.lineTo(-gx, ridgeBottomY);
+          shape.lineTo(-halfW, cornerY);
+        } else {
+          const topLeftY = topCenterY - slopeSign * halfW * pitchSlope;
+          const topRightY = topCenterY + slopeSign * halfW * pitchSlope;
+          shape.lineTo(halfW, topRightY);
+          shape.lineTo(-halfW, topLeftY);
+        }
+        shape.closePath();
+        const geo = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
+        geo.translate(0, 0, -thick / 2);
+        const mesh = new THREE.Mesh(geo, materials.truss);
+        mesh.position.set(gx, 0, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        gableStudMeshes.push(mesh);
+      }
+
+      // Rafters are built as extruded profiles so the ridge end can be cut
+      // vertically (plumb cut). The two rafters' vertical faces then meet
+      // exactly at the peak instead of forming a square-cut V-notch.
+      const rafterMeshes = [];
+      function addRafter(eave, ridge, chordW, thick, z) {
+        const dx = ridge.x - eave.x;
+        const dy = ridge.y - eave.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 0.05) return;
+        const ux = dx / len, uy = dy / len;      // along rafter toward ridge
+        const px = -uy, py = ux;                 // perpendicular (left of dir)
+        const hc = chordW / 2;
+        // Square-cut eave end.
+        const eaveTop = { x: eave.x + hc * px, y: eave.y + hc * py };
+        const eaveBot = { x: eave.x - hc * px, y: eave.y - hc * py };
+        // Vertical plumb cut at the ridge line (x = 0): where each face crosses x=0.
+        const atX = (p) => ({ x: 0, y: p.y + uy * ((0 - p.x) / ux) });
+        const ridgeTop = atX(eaveTop);
+        const ridgeBot = atX(eaveBot);
+        const shape = new THREE.Shape();
+        shape.moveTo(eaveBot.x, eaveBot.y);
+        shape.lineTo(ridgeBot.x, ridgeBot.y);
+        shape.lineTo(ridgeTop.x, ridgeTop.y);
+        shape.lineTo(eaveTop.x, eaveTop.y);
+        shape.closePath();
+        const geo = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
+        geo.translate(0, 0, -thick / 2);
+        const mesh = new THREE.Mesh(geo, materials.truss);
+        mesh.position.set(0, 0, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        rafterMeshes.push(mesh);
       }
 
       for (let i = 0; i < trussCount; i++) {
@@ -1380,8 +1475,8 @@
         const pRightWall = new THREE.Vector3(W / 2, yBase, z);
 
         addBeam3D(trussBucket, pLeftWall, pRightWall, trussChordW, trussThick);
-        addBeam3D(trussBucket, pLeftEave, pRidge, trussChordW, trussThick);
-        addBeam3D(trussBucket, pRightEave, pRidge, trussChordW, trussThick);
+        addRafter(pLeftEave, pRidge, trussChordW, trussThick, z);
+        addRafter(pRightEave, pRidge, trussChordW, trussThick, z);
 
         if (i > 0 && i < trussCount - 1) {
           const bL = new THREE.Vector3(-W / 6, yBase, z);
@@ -1393,10 +1488,16 @@
           addBeam3D(trussBucket, bL, pRidge, 2.5 * IN, trussThick);
           addBeam3D(trussBucket, bR, pRidge, 2.5 * IN, trussThick);
         } else {
+          // Gable-end studs run up to the underside of the sloped rafter so they
+          // butt flush against it. The rafter centerline sits trussChordW/2 above
+          // the roof plane; its bottom face is that centerline offset down by
+          // half the chord width measured perpendicular to the slope.
+          const rafterDrop = (trussChordW / 2) / Math.cos(trussSlopeAngle);
+          const studW = 2.5 * IN;
           for (let gx = -W / 2 + STUD_OC; gx < W / 2 - 0.5; gx += STUD_OC) {
-            const topY = H + (W / 2 - Math.abs(gx)) * pitchSlope - trussChordW * 0.5;
-            if (topY > H + 0.3) {
-              addBeam3D(trussBucket, new THREE.Vector3(gx, H + trussChordW, z), new THREE.Vector3(gx, topY, z), 2.5 * IN, trussThick);
+            const topCenterY = H + (W / 2 - Math.abs(gx)) * pitchSlope + trussChordW / 2 - rafterDrop;
+            if (topCenterY > H + 0.3) {
+              addGableStud(gx, H + trussChordW, topCenterY, studW, trussThick, z);
             }
           }
         }
@@ -1406,6 +1507,8 @@
       buildInstancedLumber(ptBucket, materials.ptPlate, groups.framing);
       buildInstancedLumber(headerBucket, materials.header, groups.framing);
       buildInstancedLumber(trussBucket, materials.truss, groups.trusses);
+      for (const m of rafterMeshes) groups.trusses.add(m);
+      for (const m of gableStudMeshes) groups.trusses.add(m);
 
       bom.studs = totalStudCount;
       bom.plateLF = Math.round(totalPlateLF);
@@ -1811,15 +1914,16 @@
         if (dragState.mode === 'handle') {
           if (raycaster.ray.intersectPlane(dragPlane, rayHit)) {
             const wId = dragState.wallId;
+            const min = getMinDimensions();
             if (wId === 'right' || wId === 'left') {
-              const targetW = THREE.MathUtils.clamp(Math.round(Math.abs(rayHit.x) * 2 * 2) / 2, 12, 40);
+              const targetW = THREE.MathUtils.clamp(Math.round(Math.abs(rayHit.x) * 2 * 2) / 2, min.width, 40);
               if (targetW !== state.width) {
                 state.width = targetW;
                 syncDimensionInputs();
                 rebuildStructure();
               }
             } else {
-              const targetD = THREE.MathUtils.clamp(Math.round(Math.abs(rayHit.z) * 2 * 2) / 2, 12, 40);
+              const targetD = THREE.MathUtils.clamp(Math.round(Math.abs(rayHit.z) * 2 * 2) / 2, min.depth, 40);
               if (targetD !== state.depth) {
                 state.depth = targetD;
                 syncDimensionInputs();
@@ -1962,6 +2066,9 @@
       document.getElementById('input-width-in').value = wIn;
       document.getElementById('input-depth-ft').value = dFt;
       document.getElementById('input-depth-in').value = dIn;
+      const min = getMinDimensions();
+      document.getElementById('input-width-ft').min = Math.floor(min.width);
+      document.getElementById('input-depth-ft').min = Math.floor(min.depth);
       document.getElementById('val-height').textContent = fmtFeetInches(state.wallHeight);
       document.getElementById('val-pitch').textContent = `${state.pitch} / 12`;
     }
@@ -1971,8 +2078,14 @@
       const wIn = Number(document.getElementById('input-width-in').value) || 0;
       const dFt = Number(document.getElementById('input-depth-ft').value) || 24;
       const dIn = Number(document.getElementById('input-depth-in').value) || 0;
-      state.width = THREE.MathUtils.clamp(wFt + wIn / 12, 12, 40);
-      state.depth = THREE.MathUtils.clamp(dFt + dIn / 12, 12, 40);
+      const min = getMinDimensions();
+      const reqW = wFt + wIn / 12;
+      const reqD = dFt + dIn / 12;
+      state.width = THREE.MathUtils.clamp(reqW, min.width, 40);
+      state.depth = THREE.MathUtils.clamp(reqD, min.depth, 40);
+      if (reqW < min.width || reqD < min.depth) {
+        showToast(`Minimum size is ${fmtFeetInches(min.width)} × ${fmtFeetInches(min.depth)} to fit the openings`);
+      }
       syncDimensionInputs();
       rebuildStructure();
     }
@@ -2307,8 +2420,6 @@
       if (!data || !data.dimensions || !Array.isArray(data.openings)) {
         throw new Error('Missing required project fields.');
       }
-      state.width = THREE.MathUtils.clamp(Number(data.dimensions.width) || 24, 12, 40);
-      state.depth = THREE.MathUtils.clamp(Number(data.dimensions.depth) || 24, 12, 40);
       state.wallHeight = THREE.MathUtils.clamp(Number(data.dimensions.wallHeight) || 9, 8, 12);
       state.studSize = (data.framingSize === '2x6') ? '2x6' : '2x4';
       state.pitch = THREE.MathUtils.clamp(parseInt(data.roofPitch, 10) || 6, 4, 12);
@@ -2340,6 +2451,12 @@
           targetOpen: 0
         }));
       state.selectedOpeningId = null;
+
+      // Clamp dimensions after openings are known so a saved project can't
+      // load a building smaller than the openings on its walls.
+      const min = getMinDimensions();
+      state.width = THREE.MathUtils.clamp(Number(data.dimensions.width) || 24, min.width, 40);
+      state.depth = THREE.MathUtils.clamp(Number(data.dimensions.depth) || 24, min.depth, 40);
 
       document.getElementById('range-height').value = state.wallHeight;
       document.getElementById('range-pitch').value = state.pitch;
